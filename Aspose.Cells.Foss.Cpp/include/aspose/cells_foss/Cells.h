@@ -11,6 +11,7 @@
 namespace Aspose {
 namespace Cells_FOSS {
 
+class Style;
 class Worksheet;
 
 namespace Core {
@@ -48,6 +49,12 @@ public:
     /// </summary>
     /// <returns>A reference to the row collection.</returns>
     const RowCollection& GetRows() const;
+
+    /// <summary>
+    /// Gets or sets the default style of the workbook cells scope.
+    /// </summary>
+    Style GetStyle() const;
+    void SetStyle(const Style& value);
 
     /// <summary>
     /// Gets column-level settings for the worksheet.

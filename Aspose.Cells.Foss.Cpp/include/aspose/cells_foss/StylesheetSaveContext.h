@@ -49,10 +49,22 @@ public:
     int GetStyleIndex(const Core::CellRecord& record) const;
 
     /// <summary>
+    /// Gets the cell format index for a resolved metadata style value.
+    /// Returns 0 if the style is not found.
+    /// </summary>
+    int GetStyleIndex(const Core::StyleValue& style) const;
+
+    /// <summary>
     /// Gets the differential style index for the given format condition.
     /// Returns nullopt if the style is default or not found.
     /// </summary>
     std::optional<int> GetDifferentialStyleIndex(const Core::FormatConditionModel& condition) const;
+
+    /// <summary>
+    /// Gets the differential style index for a resolved style value (e.g. AutoFilter dxf).
+    /// Returns nullopt if not found.
+    /// </summary>
+    std::optional<int> GetDifferentialStyleIndex(const Core::StyleValue& style) const;
 
 private:
     XmlDocument _document;

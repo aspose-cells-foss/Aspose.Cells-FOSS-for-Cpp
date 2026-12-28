@@ -1,4 +1,5 @@
 #pragma once
+#include <memory>
 #include <vector>
 
 #include "aspose/cells_foss/CellArea.h"
@@ -27,12 +28,12 @@ public:
     /// <summary>
     /// Gets the conditions.
     /// </summary>
-    const std::vector<FormatConditionModel>& GetConditions() const noexcept { return _conditions; }
-    std::vector<FormatConditionModel>& GetConditions() noexcept { return _conditions; }
+    const std::vector<std::shared_ptr<FormatConditionModel>>& GetConditions() const noexcept { return _conditions; }
+    std::vector<std::shared_ptr<FormatConditionModel>>& GetConditions() noexcept { return _conditions; }
 
 private:
     std::vector<Aspose::Cells_FOSS::CellArea> _areas;
-    std::vector<FormatConditionModel> _conditions;
+    std::vector<std::shared_ptr<FormatConditionModel>> _conditions;
 };
 
 }}}  // namespace Aspose::Cells_FOSS::Core

@@ -1,8 +1,11 @@
 #include "aspose/cells_foss/Cells.h"
 #include "aspose/cells_foss/CellsException.h"
+#include "aspose/cells_foss/Style.h"
+#include "aspose/cells_foss/Workbook.h"
 #include "aspose/cells_foss/Worksheet.h"
 #include "aspose/cells_foss/core/CellAddress.h"
 #include "aspose/cells_foss/core/MergeRegion.h"
+#include "aspose/cells_foss/core/WorkbookModel.h"
 #include "aspose/cells_foss/core/WorksheetModel.h"
 
 namespace Aspose {
@@ -39,6 +42,16 @@ Cell Cells::operator()(int row, int column) const
 const RowCollection& Cells::GetRows() const
 {
     return _rows;
+}
+
+Style Cells::GetStyle() const
+{
+    return Style::FromCore(_worksheet.GetWorkbook().GetModel().GetDefaultStyle().Clone());
+}
+
+void Cells::SetStyle(const Style& value)
+{
+    _worksheet.GetWorkbook().GetModel().SetDefaultStyle(value.ToCore());
 }
 
 const ColumnCollection& Cells::GetColumns() const

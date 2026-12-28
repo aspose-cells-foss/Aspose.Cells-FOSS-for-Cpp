@@ -285,7 +285,8 @@ void XlsxWorkbookHyperlinks::LoadHyperlinks(
             continue;
         }
 
-        worksheetModel.GetHyperlinks().push_back(std::move(candidate));
+        worksheetModel.GetHyperlinks().push_back(
+            std::make_shared<HyperlinkModel>(std::move(candidate)));
     }
 }
 
@@ -294,12 +295,12 @@ void XlsxWorkbookHyperlinks::LoadHyperlinks(
 // ---------------------------------------------------------------------------
 
 std::vector<HyperlinkModel> XlsxWorkbookHyperlinks::GetOrderedHyperlinks(
-    const std::vector<HyperlinkModel>& hyperlinks)
+    const std::vector<std::shared_ptr<HyperlinkModel>>& hyperlinks)
 {
     std::vector<HyperlinkModel> ordered;
     ordered.reserve(hyperlinks.size());
     for (std::size_t index = 0; index < hyperlinks.size(); ++index) {
-        ordered.push_back(hyperlinks[index]);
+        ordered.push_back(*hyperlinks[index]);
     }
 
     std::sort(ordered.begin(), ordered.end(),
@@ -422,11 +423,11 @@ bool XlsxWorkbookHyperlinks::TryParseHyperlinkReference(
 // ---------------------------------------------------------------------------
 
 bool XlsxWorkbookHyperlinks::ContainsOverlappingHyperlink(
-    const std::vector<HyperlinkModel>& hyperlinks,
+    const std::vector<std::shared_ptr<HyperlinkModel>>& hyperlinks,
     const HyperlinkModel& candidate)
 {
     for (std::size_t index = 0; index < hyperlinks.size(); ++index) {
-        if (HyperlinksOverlap(hyperlinks[index], candidate)) {
+        if (HyperlinksOverlap(*hyperlinks[index], candidate)) {
             return true;
         }
     }

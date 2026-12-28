@@ -115,7 +115,7 @@ private:
         const Core::ConditionalFormattingModel& formatting);
 
     static std::vector<Core::ConditionalFormattingModel> GetOrderedConditionalFormattings(
-        const std::vector<Core::ConditionalFormattingModel>& collections);
+        const std::vector<std::shared_ptr<Core::ConditionalFormattingModel>>& collections);
 
     static int CompareConditionalFormattings(
         const Core::ConditionalFormattingModel& left,

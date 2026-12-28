@@ -25,6 +25,11 @@ public:
     const std::vector<std::string>& GetValues() const noexcept { return _values; }
 
     /// <summary>
+    /// Gets the total number of shared-string cell references recorded.
+    /// </summary>
+    std::size_t GetTotalCount() const noexcept { return _totalCount; }
+
+    /// <summary>
     /// Clears the current state.
     /// </summary>
     void Clear();
@@ -38,7 +43,12 @@ public:
     bool TryGetValue(int index, std::string& value) const;
 
     /// <summary>
-    /// Performs intern.
+    /// Attempts to look up an already-interned string index without modifying counts.
+    /// </summary>
+    bool TryGetIndex(std::string_view value, int& index) const;
+
+    /// <summary>
+    /// Performs intern and increments the total reference count.
     /// </summary>
     /// <param name="value">The value.</param>
     /// <returns>The zero-based index of the interned string.</returns>
@@ -47,6 +57,7 @@ public:
 private:
     std::unordered_map<std::string, int> _indices;
     std::vector<std::string> _values;
+    std::size_t _totalCount = 0;
 };
 
 }}}  // namespace Aspose::Cells_FOSS::Core

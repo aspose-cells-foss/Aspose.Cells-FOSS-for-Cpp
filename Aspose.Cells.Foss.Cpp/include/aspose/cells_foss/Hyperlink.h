@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -18,8 +19,9 @@ public:
     /// Initializes a new instance of the Hyperlink class.
     /// </summary>
     /// <param name="owner">The owner list of hyperlink models.</param>
-    /// <param name="index">The zero-based index into the owner list.</param>
-    Hyperlink(std::vector<Core::HyperlinkModel>& owner, int index);
+    /// <param name="model">The hyperlink model handle.</param>
+    Hyperlink(std::vector<std::shared_ptr<Core::HyperlinkModel>>& owner,
+              std::shared_ptr<Core::HyperlinkModel> model);
 
     /// <summary>
     /// Gets the area.
@@ -55,8 +57,15 @@ public:
     void Delete();
 
 private:
-    std::vector<Core::HyperlinkModel>& _owner;
-    int _index;
+    friend class HyperlinkCollection;
+
+    bool BelongsTo(const std::vector<std::shared_ptr<Core::HyperlinkModel>>& owner) const noexcept
+    {
+        return _owner == &owner;
+    }
+
+    std::vector<std::shared_ptr<Core::HyperlinkModel>>* _owner;
+    std::shared_ptr<Core::HyperlinkModel> _model;
 
     Core::HyperlinkModel& Model();
     const Core::HyperlinkModel& Model() const;

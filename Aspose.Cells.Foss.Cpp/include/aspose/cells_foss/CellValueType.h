@@ -6,18 +6,19 @@ namespace Cells_FOSS {
 /// Specifies cell value type.
 enum class CellValueType
 {
-    /// Blank cell.
-    Blank = 0,
-    /// String value.
-    String = 1,
-    /// Numeric value.
-    Number = 2,
-    /// Boolean value.
-    Boolean = 3,
-    /// DateTime value.
-    DateTime = 4,
-    /// Formula value.
-    Formula = 5,
+    IsUnknown = 0,
+    IsNull = 1,
+    IsNumeric = 2,
+    IsDateTime = 4,
+    IsString = 8,
+    IsBool = 16,
+    IsError = 32,
+    Formula = IsUnknown,
+    Blank = IsNull,
+    Number = IsNumeric,
+    DateTime = IsDateTime,
+    String = IsString,
+    Boolean = IsBool,
 };
 
 }}  // namespace Aspose::Cells_FOSS

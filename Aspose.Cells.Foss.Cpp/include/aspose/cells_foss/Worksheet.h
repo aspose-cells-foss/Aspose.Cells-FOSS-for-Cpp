@@ -6,10 +6,15 @@
 
 #include "aspose/cells_foss/AutoFilter.h"
 #include "aspose/cells_foss/Cells.h"
+#include "aspose/cells_foss/ChartCollection.h"
 #include "aspose/cells_foss/Color.h"
+#include "aspose/cells_foss/CommentCollection.h"
 #include "aspose/cells_foss/ConditionalFormattingCollection.h"
 #include "aspose/cells_foss/HyperlinkCollection.h"
+#include "aspose/cells_foss/ListObjectCollection.h"
 #include "aspose/cells_foss/PageSetup.h"
+#include "aspose/cells_foss/PictureCollection.h"
+#include "aspose/cells_foss/ShapeCollection.h"
 #include "aspose/cells_foss/ValidationCollection.h"
 #include "aspose/cells_foss/VisibilityType.h"
 #include "aspose/cells_foss/WorksheetProtection.h"
@@ -24,7 +29,7 @@ class WorksheetModel;
 class Workbook;
 
 /// <summary>
-/// Encapsulates a single worksheet and its supported v0.1 worksheet features.
+/// Encapsulates a single worksheet and its supported worksheet features.
 /// </summary>
 class Worksheet final {
 public:
@@ -146,6 +151,36 @@ public:
     AutoFilter& GetAutoFilter();
     const AutoFilter& GetAutoFilter() const;
 
+    /// <summary>
+    /// Gets the worksheet Excel tables (ListObjects) collection.
+    /// </summary>
+    ListObjectCollection& GetListObjects();
+    const ListObjectCollection& GetListObjects() const;
+
+    /// <summary>
+    /// Gets the worksheet comments collection.
+    /// </summary>
+    CommentCollection& GetComments();
+    const CommentCollection& GetComments() const;
+
+    /// <summary>
+    /// Gets the worksheet pictures collection.
+    /// </summary>
+    PictureCollection& GetPictures();
+    const PictureCollection& GetPictures() const;
+
+    /// <summary>
+    /// Gets the worksheet shapes collection.
+    /// </summary>
+    ShapeCollection& GetShapes();
+    const ShapeCollection& GetShapes() const;
+
+    /// <summary>
+    /// Gets the worksheet charts collection.
+    /// </summary>
+    ChartCollection& GetCharts();
+    const ChartCollection& GetCharts() const;
+
     // -----------------------------------------------------------------------
     // Public methods
     // -----------------------------------------------------------------------
@@ -170,6 +205,11 @@ private:
     PageSetup _pageSetup;
     WorksheetProtection _protection;
     AutoFilter _autoFilter;
+    ListObjectCollection _listObjects;
+    CommentCollection _comments;
+    PictureCollection _pictures;
+    ShapeCollection _shapes;
+    ChartCollection _charts;
 };
 
 }}  // namespace Aspose::Cells_FOSS

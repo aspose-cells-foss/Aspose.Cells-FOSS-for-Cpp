@@ -1,23 +1,14 @@
 #include "aspose/cells_foss/XlsxWorkbookSerializerCommon.h"
 
-#include "aspose/cells_foss/SaveOptions.h"
-#include "aspose/cells_foss/StylesheetSaveContext.h"
-#include "aspose/cells_foss/XlsxWorkbookAutoFilter.h"
-#include "aspose/cells_foss/XlsxWorkbookConditionalFormatting.h"
 #include "aspose/cells_foss/XlsxWorkbookDefinedNames.h"
-#include "aspose/cells_foss/XlsxWorkbookHyperlinks.h"
-#include "aspose/cells_foss/XlsxWorkbookPageSetup.h"
 #include "aspose/cells_foss/XlsxWorkbookProperties.h"
 #include "aspose/cells_foss/XlsxWorkbookStyles.h"
-#include "aspose/cells_foss/XlsxWorkbookValidations.h"
-#include "aspose/cells_foss/XlsxWorkbookWorksheetProtection.h"
-#include "aspose/cells_foss/XlsxWorkbookWorksheetViews.h"
+#include "aspose/cells_foss/XlsxWorkbookWorksheetWriter.h"
 #include "aspose/cells_foss/ZipArchive.h"
 #include "aspose/cells_foss/core/CellAddress.h"
 #include "aspose/cells_foss/core/CellRecord.h"
 #include "aspose/cells_foss/core/CellValueKind.h"
 #include "aspose/cells_foss/core/ColumnRangeModel.h"
-#include "aspose/cells_foss/core/DateSerialConverter.h"
 #include "aspose/cells_foss/core/DateSystem.h"
 #include "aspose/cells_foss/core/MergeRegion.h"
 #include "aspose/cells_foss/core/RowModel.h"
@@ -26,12 +17,8 @@
 #include "aspose/cells_foss/core/WorkbookModel.h"
 #include "aspose/cells_foss/core/WorksheetModel.h"
 
-#include <algorithm>
 #include <cctype>
-#include <charconv>
-#include <cstdio>
 #include <memory>
-#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -74,143 +61,6 @@ XmlElement MakeTextNode(std::string text)
     return XmlElement::MakeElement(std::move(node));
 }
 
-/// Formats a double using round-trip precision (equivalent to C# "R" format).
-std::string DoubleToRoundTrip(double value)
-{
-    char buf[64];
-    const auto result = std::to_chars(buf, buf + sizeof(buf) - 1, value);
-    std::string s;
-    if (result.ec == std::errc()) {
-        s.assign(buf, result.ptr);
-    } else {
-        std::snprintf(buf, sizeof(buf), "%.17g", value);
-        s.assign(buf);
-    }
-    // C# round-trip format uses uppercase 'E' for exponent; match that.
-    for (char& c : s) {
-        if (c == 'e') {
-            c = 'E';
-        }
-    }
-    return s;
-}
-
-/// Creates an element with a single text child.
-XmlElement ElemText(const std::string& qualifiedName, std::string text)
-{
-    auto elem = XmlElement::MakeElement(std::string(qualifiedName));
-    elem.AddChild(MakeTextNode(std::move(text)));
-    return elem;
-}
-
-/// Creates an element with attributes and a single text child.
-XmlElement ElemAttrText(const std::string& qualifiedName,
-                        Attrs attrs,
-                        std::string text)
-{
-    auto elem = XmlElement::MakeElement(std::string(qualifiedName), std::move(attrs), Children{});
-    elem.AddChild(MakeTextNode(std::move(text)));
-    return elem;
-}
-
-int ComparePersistedCells(const std::pair<CellAddress, CellRecord>& left,
-                          const std::pair<CellAddress, CellRecord>& right)
-{
-    const int rowCmp = left.first.GetRowIndex() - right.first.GetRowIndex();
-    if (rowCmp != 0) {
-        return rowCmp;
-    }
-    return left.first.GetColumnIndex() - right.first.GetColumnIndex();
-}
-
-int CompareMergeRegions(const MergeRegion& left, const MergeRegion& right)
-{
-    int cmp = left.GetFirstRow() - right.GetFirstRow();
-    if (cmp != 0) return cmp;
-    cmp = left.GetFirstColumn() - right.GetFirstColumn();
-    if (cmp != 0) return cmp;
-    cmp = left.GetTotalRows() - right.GetTotalRows();
-    if (cmp != 0) return cmp;
-    return left.GetTotalColumns() - right.GetTotalColumns();
-}
-
-int CompareColumnRangesByBounds(const ColumnRangeModel& left,
-                                const ColumnRangeModel& right)
-{
-    const int minCmp = left.GetMinColumnIndex() - right.GetMinColumnIndex();
-    if (minCmp != 0) {
-        return minCmp;
-    }
-    return left.GetMaxColumnIndex() - right.GetMaxColumnIndex();
-}
-
-std::vector<std::pair<CellAddress, CellRecord>>
-CollectPersistedCells(const WorksheetModel& worksheet,
-                      const StyleValue& workbookDefaultStyle)
-{
-    std::vector<std::pair<CellAddress, CellRecord>> persistedCells;
-    for (const auto& [address, record] : worksheet.GetCells()) {
-        if (XlsxWorkbookSerializerCommon::ShouldPersistCell(workbookDefaultStyle, record)) {
-            persistedCells.emplace_back(address, record);
-        }
-    }
-    std::sort(persistedCells.begin(), persistedCells.end(),
-              [](const auto& l, const auto& r) {
-                  return ComparePersistedCells(l, r) < 0;
-              });
-    return persistedCells;
-}
-
-std::vector<XmlElement> BuildColumnElements(
-    const std::vector<ColumnRangeModel>& columns)
-{
-    std::vector<XmlElement> columnElements;
-    columnElements.reserve(columns.size());
-    for (const auto& column : columns) {
-        columnElements.push_back(
-            XlsxWorkbookSerializerCommon::BuildColumnElement(column));
-    }
-    return columnElements;
-}
-
-std::vector<std::pair<CellAddress, CellRecord>> GetRowCells(
-    const std::vector<std::pair<CellAddress, CellRecord>>& persistedCells,
-    int rowIndex)
-{
-    std::vector<std::pair<CellAddress, CellRecord>> rowCells;
-    for (const auto& pair : persistedCells) {
-        if (pair.first.GetRowIndex() == rowIndex) {
-            rowCells.push_back(pair);
-        }
-    }
-    return rowCells;
-}
-
-std::vector<MergeRegion> SortMergeRegions(
-    const std::vector<MergeRegion>& mergeRegions)
-{
-    std::vector<MergeRegion> sortedRegions(mergeRegions.begin(), mergeRegions.end());
-    std::sort(sortedRegions.begin(), sortedRegions.end(),
-              [](const MergeRegion& l, const MergeRegion& r) {
-                  return CompareMergeRegions(l, r) < 0;
-              });
-    return sortedRegions;
-}
-
-std::vector<XmlElement> BuildMergeCellElements(
-    const std::vector<MergeRegion>& mergeRegions)
-{
-    std::vector<XmlElement> mergeCellElements;
-    mergeCellElements.reserve(mergeRegions.size());
-    for (const auto& region : mergeRegions) {
-        mergeCellElements.push_back(XmlElement::MakeElement(
-            XlsxWorkbookSerializerCommon::MainNs + "mergeCell",
-            Attrs{{"ref", XlsxWorkbookSerializerCommon::ToRangeReference(region)}},
-            Children{}));
-    }
-    return mergeCellElements;
-}
-
 }  // anonymous namespace
 
 // ---------------------------------------------------------------------------
@@ -238,6 +88,15 @@ void XlsxWorkbookSerializerCommon::WriteXmlEntry(
     const XmlDocument& document)
 {
     archive.AddEntry(path, document.SaveToUtf8());
+}
+
+void XlsxWorkbookSerializerCommon::WriteUtf8Entry(
+    ZipArchive& archive,
+    std::string_view path,
+    std::string_view utf8Content)
+{
+    std::vector<std::uint8_t> bytes(utf8Content.begin(), utf8Content.end());
+    archive.AddEntry(path, std::move(bytes));
 }
 
 // ---------------------------------------------------------------------------
@@ -310,6 +169,22 @@ XmlDocument XlsxWorkbookSerializerCommon::BuildContentTypes(
             Children{}));
     }
 
+    if (!model.GetRawThemeXml().empty()) {
+        root.AddChild(XmlElement::MakeElement(
+            ContentTypeNs + "Override",
+            Attrs{{"PartName", "/xl/theme/theme1.xml"},
+                  {"ContentType", ThemeContentType}},
+            Children{}));
+    }
+
+    for (std::size_t i = 0; i < model.GetExternalLinks().size(); ++i) {
+        root.AddChild(XmlElement::MakeElement(
+            ContentTypeNs + "Override",
+            Attrs{{"PartName", "/xl/externalLinks/externalLink" + std::to_string(i + 1) + ".xml"},
+                  {"ContentType", ExternalLinkContentType}},
+            Children{}));
+    }
+
     return XmlDocument::Build(root);
 }
 
@@ -361,6 +236,18 @@ XmlDocument XlsxWorkbookSerializerCommon::BuildRootRelationships(
 XmlDocument XlsxWorkbookSerializerCommon::BuildWorkbook(
     const WorkbookModel& model)
 {
+    const int externalLinkBaseRId =
+        static_cast<int>(model.GetWorksheets().size())
+        + 1 /*styles*/
+        + (!model.GetRawThemeXml().empty() ? 1 : 0)
+        + 1;
+    return BuildWorkbook(model, externalLinkBaseRId);
+}
+
+XmlDocument XlsxWorkbookSerializerCommon::BuildWorkbook(
+    const WorkbookModel& model,
+    int externalLinkBaseRId)
+{
     auto workbook = XmlElement::MakeElement(
         MainNs + "workbook",
         Attrs{{"xmlns:r", RelationshipNs.GetUri()}},
@@ -384,7 +271,7 @@ XmlDocument XlsxWorkbookSerializerCommon::BuildWorkbook(
     auto sheets = XmlElement::MakeElement(MainNs + "sheets", Attrs{}, Children{});
     const auto& worksheets = model.GetWorksheets();
     for (std::size_t index = 0; index < worksheets.size(); ++index) {
-        const auto& ws = worksheets[index];
+        const auto& ws = *worksheets[index];
         auto sheet = XmlElement::MakeElement(
             MainNs + "sheet",
             Attrs{{"name", ws.GetName()},
@@ -402,6 +289,18 @@ XmlDocument XlsxWorkbookSerializerCommon::BuildWorkbook(
     }
 
     workbook.AddChild(std::move(sheets));
+
+    if (!model.GetExternalLinks().empty()) {
+        auto externalReferences = XmlElement::MakeElement(
+            MainNs + "externalReferences", Attrs{}, Children{});
+        for (std::size_t i = 0; i < model.GetExternalLinks().size(); ++i) {
+            externalReferences.AddChild(XmlElement::MakeElement(
+                MainNs + "externalReference",
+                Attrs{{"r:id", "rId" + std::to_string(externalLinkBaseRId + static_cast<int>(i))}},
+                Children{}));
+        }
+        workbook.AddChild(std::move(externalReferences));
+    }
 
     auto definedNames = XlsxWorkbookDefinedNames::BuildDefinedNames(model);
     if (!definedNames.IsNull()) {
@@ -457,6 +356,24 @@ XmlDocument XlsxWorkbookSerializerCommon::BuildWorkbookRelationships(
             Children{}));
     }
 
+    if (!model.GetRawThemeXml().empty()) {
+        relationships.AddChild(XmlElement::MakeElement(
+            PackageRelationshipNs + "Relationship",
+            Attrs{{"Id", "rId" + std::to_string(relationshipId++)},
+                  {"Type", ThemeRelationshipType},
+                  {"Target", "theme/theme1.xml"}},
+            Children{}));
+    }
+
+    for (std::size_t i = 0; i < model.GetExternalLinks().size(); ++i) {
+        relationships.AddChild(XmlElement::MakeElement(
+            PackageRelationshipNs + "Relationship",
+            Attrs{{"Id", "rId" + std::to_string(relationshipId++)},
+                  {"Type", ExternalLinkRelationshipType},
+                  {"Target", "externalLinks/externalLink" + std::to_string(i + 1) + ".xml"}},
+            Children{}));
+    }
+
     return XmlDocument::Build(relationships);
 }
 
@@ -472,122 +389,8 @@ XmlDocument XlsxWorkbookSerializerCommon::BuildWorksheet(
     const SaveOptions& options,
     StylesheetSaveContext& stylesheet)
 {
-    auto persistedCells = CollectPersistedCells(worksheet, workbookDefaultStyle);
-    auto worksheetElement = XmlElement::MakeElement(
-        MainNs + "worksheet",
-        Attrs{{"xmlns:r", RelationshipNs.GetUri()}},
-        Children{});
-
-    auto sheetProperties = XlsxWorkbookWorksheetViews::BuildWorksheetSheetProperties(worksheet);
-    if (!sheetProperties.IsNull()) {
-        worksheetElement.AddChild(std::move(sheetProperties));
-    }
-
-    auto dimensionReference = CalculateDimensionReference(
-        persistedCells, worksheet.GetMergeRegions());
-    if (!dimensionReference.empty()) {
-        worksheetElement.AddChild(XmlElement::MakeElement(
-            MainNs + "dimension",
-            Attrs{{"ref", dimensionReference}},
-            Children{}));
-    }
-
-    auto sheetViews = XlsxWorkbookWorksheetViews::BuildWorksheetViewsElement(worksheet);
-    if (!sheetViews.IsNull()) {
-        worksheetElement.AddChild(std::move(sheetViews));
-    }
-
-    auto normalizedColumns = NormalizeColumnRanges(worksheet.GetColumns());
-    if (!normalizedColumns.empty()) {
-        worksheetElement.AddChild(XmlElement::MakeElement(
-            MainNs + "cols", Attrs{}, BuildColumnElements(normalizedColumns)));
-    }
-
-    auto sheetData = XmlElement::MakeElement(MainNs + "sheetData", Attrs{}, Children{});
-    const RowModel defaultRowModel;
-    const auto rowIndexes = GetWorksheetRowIndexes(persistedCells, worksheet.GetRows());
-    for (const int rowIndex : rowIndexes) {
-        auto rowCells = GetRowCells(persistedCells, rowIndex);
-        auto rowIt = worksheet.GetRows().find(rowIndex);
-        const RowModel& rowModel =
-            (rowIt != worksheet.GetRows().end()) ? rowIt->second : defaultRowModel;
-        if (rowCells.empty() && !HasRowMetadata(rowModel)) {
-            continue;
-        }
-        sheetData.AddChild(BuildRowElement(rowIndex, rowModel, rowCells,
-                                           dateSystem, sharedStrings, options, stylesheet));
-    }
-
-    worksheetElement.AddChild(std::move(sheetData));
-
-    auto sheetProtection = XlsxWorkbookWorksheetProtection::BuildSheetProtectionElement(worksheet);
-    if (!sheetProtection.IsNull()) {
-        worksheetElement.AddChild(std::move(sheetProtection));
-    }
-
-    auto autoFilter = XlsxWorkbookAutoFilter::BuildAutoFilterElement(
-        worksheet, stylesheet.GetDifferentialFormatCount());
-    if (!autoFilter.IsNull()) {
-        worksheetElement.AddChild(std::move(autoFilter));
-    }
-
-    auto mergeRegions = SortMergeRegions(worksheet.GetMergeRegions());
-    if (!mergeRegions.empty()) {
-        auto mergeCells = XmlElement::MakeElement(
-            MainNs + "mergeCells",
-            Attrs{{"count", std::to_string(mergeRegions.size())}},
-            BuildMergeCellElements(mergeRegions));
-        worksheetElement.AddChild(std::move(mergeCells));
-    }
-
-    auto condFormattingElements =
-        XlsxWorkbookConditionalFormatting::BuildConditionalFormattingElements(
-            worksheet, stylesheet);
-    for (auto& elem : condFormattingElements) {
-        worksheetElement.AddChild(std::move(elem));
-    }
-
-    auto dataValidations = XlsxWorkbookValidations::BuildDataValidationsElement(worksheet);
-    if (!dataValidations.IsNull()) {
-        worksheetElement.AddChild(std::move(dataValidations));
-    }
-
-    auto hyperlinks = XlsxWorkbookHyperlinks::BuildHyperlinksElement(worksheet);
-    if (!hyperlinks.IsNull()) {
-        worksheetElement.AddChild(std::move(hyperlinks));
-    }
-
-    auto printOptions = XlsxWorkbookPageSetup::BuildPrintOptionsElement(worksheet.GetPageSetup());
-    if (!printOptions.IsNull()) {
-        worksheetElement.AddChild(std::move(printOptions));
-    }
-
-    auto pageMargins = XlsxWorkbookPageSetup::BuildPageMarginsElement(worksheet.GetPageSetup());
-    if (!pageMargins.IsNull()) {
-        worksheetElement.AddChild(std::move(pageMargins));
-    }
-
-    auto pageSetup = XlsxWorkbookPageSetup::BuildPageSetupElement(worksheet.GetPageSetup());
-    if (!pageSetup.IsNull()) {
-        worksheetElement.AddChild(std::move(pageSetup));
-    }
-
-    auto headerFooter = XlsxWorkbookPageSetup::BuildHeaderFooterElement(worksheet.GetPageSetup());
-    if (!headerFooter.IsNull()) {
-        worksheetElement.AddChild(std::move(headerFooter));
-    }
-
-    auto rowBreaks = XlsxWorkbookPageSetup::BuildRowBreaksElement(worksheet.GetPageSetup());
-    if (!rowBreaks.IsNull()) {
-        worksheetElement.AddChild(std::move(rowBreaks));
-    }
-
-    auto columnBreaks = XlsxWorkbookPageSetup::BuildColumnBreaksElement(worksheet.GetPageSetup());
-    if (!columnBreaks.IsNull()) {
-        worksheetElement.AddChild(std::move(columnBreaks));
-    }
-
-    return XmlDocument::Build(worksheetElement);
+    return XlsxWorkbookWorksheetWriter::BuildWorksheet(
+        worksheet, workbookDefaultStyle, dateSystem, sharedStrings, options, stylesheet);
 }
 
 // ---------------------------------------------------------------------------
@@ -598,10 +401,14 @@ XmlDocument XlsxWorkbookSerializerCommon::BuildSharedStrings(
     const SharedStringRepository& sharedStrings)
 {
     const auto& values = sharedStrings.GetValues();
+    const std::size_t uniqueCount = values.size();
+    const std::size_t totalCount = sharedStrings.GetTotalCount() >= uniqueCount
+        ? sharedStrings.GetTotalCount()
+        : uniqueCount;
     auto root = XmlElement::MakeElement(
         MainNs + "sst",
-        Attrs{{"count", std::to_string(values.size())},
-              {"uniqueCount", std::to_string(values.size())}},
+        Attrs{{"count", std::to_string(totalCount)},
+              {"uniqueCount", std::to_string(uniqueCount)}},
         Children{});
 
     for (const auto& value : values) {
@@ -696,31 +503,8 @@ XmlElement XlsxWorkbookSerializerCommon::BuildRowElement(
     const SaveOptions& options,
     StylesheetSaveContext& stylesheet)
 {
-    auto row = XmlElement::MakeElement(
-        MainNs + "row",
-        Attrs{{"r", std::to_string(rowIndex + 1)}},
-        Children{});
-
-    if (rowModel.GetHeight().has_value()) {
-        row.SetAttribute("ht", DoubleToRoundTrip(*rowModel.GetHeight()));
-        row.SetAttribute("customHeight", "1");
-    }
-
-    if (rowModel.GetHidden()) {
-        row.SetAttribute("hidden", "1");
-    }
-
-    if (rowModel.GetStyleIndex().has_value() && *rowModel.GetStyleIndex() >= 0) {
-        row.SetAttribute("s", std::to_string(*rowModel.GetStyleIndex()));
-        row.SetAttribute("customFormat", "1");
-    }
-
-    for (const auto& pair : rowCells) {
-        row.AddChild(BuildCell(pair.first, pair.second, dateSystem,
-                               sharedStrings, options, stylesheet));
-    }
-
-    return row;
+    return XlsxWorkbookWorksheetWriter::BuildRowElement(
+        rowIndex, rowModel, rowCells, dateSystem, sharedStrings, options, stylesheet);
 }
 
 // ---------------------------------------------------------------------------
@@ -730,26 +514,7 @@ XmlElement XlsxWorkbookSerializerCommon::BuildRowElement(
 XmlElement XlsxWorkbookSerializerCommon::BuildColumnElement(
     const ColumnRangeModel& column)
 {
-    auto element = XmlElement::MakeElement(
-        MainNs + "col",
-        Attrs{{"min", std::to_string(column.GetMinColumnIndex() + 1)},
-              {"max", std::to_string(column.GetMaxColumnIndex() + 1)}},
-        Children{});
-
-    if (column.GetWidth().has_value()) {
-        element.SetAttribute("width", DoubleToRoundTrip(*column.GetWidth()));
-        element.SetAttribute("customWidth", "1");
-    }
-
-    if (column.GetHidden()) {
-        element.SetAttribute("hidden", "1");
-    }
-
-    if (column.GetStyleIndex().has_value() && *column.GetStyleIndex() >= 0) {
-        element.SetAttribute("style", std::to_string(*column.GetStyleIndex()));
-    }
-
-    return element;
+    return XlsxWorkbookWorksheetWriter::BuildColumnElement(column);
 }
 
 // ---------------------------------------------------------------------------
@@ -764,54 +529,8 @@ XmlElement XlsxWorkbookSerializerCommon::BuildCell(
     const SaveOptions& options,
     StylesheetSaveContext& stylesheet)
 {
-    auto cell = XmlElement::MakeElement(
-        MainNs + "c",
-        Attrs{{"r", address.ToString()}},
-        Children{});
-
-    const int styleIndex = stylesheet.GetStyleIndex(record);
-    if (styleIndex > 0) {
-        cell.SetAttribute("s", std::to_string(styleIndex));
-    }
-
-    const bool hasFormula = !record.GetFormula().empty();
-    if (hasFormula) {
-        cell.AddChild(ElemText(MainNs + "f", record.GetFormula()));
-    }
-
-    const auto& value = record.GetValue();
-    if (value.IsEmpty()) {
-        return cell;
-    }
-
-    if (value.IsString()) {
-        const auto text = value.AsString();
-        if (hasFormula) {
-            cell.SetAttribute("t", "str");
-            cell.AddChild(ElemText(MainNs + "v", text));
-        } else if (options.GetUseSharedStrings()) {
-            cell.SetAttribute("t", "s");
-            cell.AddChild(ElemText(MainNs + "v",
-                std::to_string(sharedStrings.Intern(text))));
-        } else {
-            cell.SetAttribute("t", "inlineStr");
-            cell.AddChild(XmlElement::MakeElement(MainNs + "is", Attrs{},
-                Children{CreateTextElement(text)}));
-        }
-    } else if (value.IsBool()) {
-        cell.SetAttribute("t", "b");
-        cell.AddChild(ElemText(MainNs + "v", value.AsBool() ? "1" : "0"));
-    } else if (value.IsDateTime()) {
-        const auto dateTime = value.AsDateTime();
-        cell.AddChild(ElemText(MainNs + "v",
-            DoubleToRoundTrip(Core::DateSerialConverter::ToSerial(dateTime, dateSystem))));
-    } else if (value.IsInteger()) {
-        cell.AddChild(ElemText(MainNs + "v", std::to_string(value.AsInteger())));
-    } else if (value.IsDouble()) {
-        cell.AddChild(ElemText(MainNs + "v", DoubleToRoundTrip(value.AsDouble())));
-    }
-
-    return cell;
+    return XlsxWorkbookWorksheetWriter::BuildCell(
+        address, record, dateSystem, sharedStrings, options, stylesheet);
 }
 
 // ---------------------------------------------------------------------------
@@ -835,9 +554,7 @@ XmlElement XlsxWorkbookSerializerCommon::CreateTextElement(
 
 bool XlsxWorkbookSerializerCommon::HasRowMetadata(const RowModel& rowModel)
 {
-    return rowModel.GetHeight().has_value()
-        || rowModel.GetHidden()
-        || rowModel.GetStyleIndex().has_value();
+    return XlsxWorkbookWorksheetWriter::HasRowMetadata(rowModel);
 }
 
 // ---------------------------------------------------------------------------
@@ -847,9 +564,7 @@ bool XlsxWorkbookSerializerCommon::HasRowMetadata(const RowModel& rowModel)
 bool XlsxWorkbookSerializerCommon::HasColumnMetadata(
     const ColumnRangeModel& column)
 {
-    return column.GetWidth().has_value()
-        || column.GetHidden()
-        || column.GetStyleIndex().has_value();
+    return XlsxWorkbookWorksheetWriter::HasColumnMetadata(column);
 }
 
 // ---------------------------------------------------------------------------
@@ -877,15 +592,7 @@ std::vector<int> XlsxWorkbookSerializerCommon::GetWorksheetRowIndexes(
     const std::vector<std::pair<CellAddress, CellRecord>>& persistedCells,
     const std::unordered_map<int, RowModel>& rows)
 {
-    std::set<int> indexSet;
-    for (const auto& pair : persistedCells) {
-        indexSet.insert(pair.first.GetRowIndex());
-    }
-    for (const auto& [rowIndex, _] : rows) {
-        (void)_;
-        indexSet.insert(rowIndex);
-    }
-    return std::vector<int>(indexSet.begin(), indexSet.end());
+    return XlsxWorkbookWorksheetWriter::GetWorksheetRowIndexes(persistedCells, rows);
 }
 
 // ---------------------------------------------------------------------------
@@ -895,44 +602,7 @@ std::vector<int> XlsxWorkbookSerializerCommon::GetWorksheetRowIndexes(
 std::vector<ColumnRangeModel> XlsxWorkbookSerializerCommon::NormalizeColumnRanges(
     const std::vector<ColumnRangeModel>& columns)
 {
-    std::vector<ColumnRangeModel> ordered;
-    for (const auto& column : columns) {
-        if (!HasColumnMetadata(column)) {
-            continue;
-        }
-        ColumnRangeModel copy;
-        copy.SetMinColumnIndex(column.GetMinColumnIndex());
-        copy.SetMaxColumnIndex(column.GetMaxColumnIndex());
-        copy.SetWidth(column.GetWidth());
-        copy.SetHidden(column.GetHidden());
-        copy.SetStyleIndex(column.GetStyleIndex());
-        ordered.push_back(std::move(copy));
-    }
-
-    std::sort(ordered.begin(), ordered.end(),
-              [](const ColumnRangeModel& l, const ColumnRangeModel& r) {
-                  return CompareColumnRangesByBounds(l, r) < 0;
-              });
-
-    if (ordered.empty()) {
-        return ordered;
-    }
-
-    std::vector<ColumnRangeModel> normalized;
-    normalized.push_back(ordered[0]);
-    for (std::size_t index = 1; index < ordered.size(); ++index) {
-        auto& current = ordered[index];
-        auto& previous = normalized.back();
-        if (previous.GetMaxColumnIndex() + 1 >= current.GetMinColumnIndex()
-            && ColumnMetadataEqual(previous, current)) {
-            previous.SetMaxColumnIndex(
-                std::max(previous.GetMaxColumnIndex(), current.GetMaxColumnIndex()));
-            continue;
-        }
-        normalized.push_back(current);
-    }
-
-    return normalized;
+    return XlsxWorkbookWorksheetWriter::NormalizeColumnRanges(columns);
 }
 
 // ---------------------------------------------------------------------------
@@ -943,9 +613,7 @@ bool XlsxWorkbookSerializerCommon::ColumnMetadataEqual(
     const ColumnRangeModel& left,
     const ColumnRangeModel& right)
 {
-    return left.GetWidth() == right.GetWidth()
-        && left.GetHidden() == right.GetHidden()
-        && left.GetStyleIndex() == right.GetStyleIndex();
+    return XlsxWorkbookWorksheetWriter::ColumnMetadataEqual(left, right);
 }
 
 // ---------------------------------------------------------------------------
@@ -956,36 +624,8 @@ std::string XlsxWorkbookSerializerCommon::CalculateDimensionReference(
     const std::vector<std::pair<CellAddress, CellRecord>>& persistedCells,
     const std::vector<MergeRegion>& mergeRegions)
 {
-    const bool hasCells = !persistedCells.empty();
-    const bool hasMerges = !mergeRegions.empty();
-    if (!hasCells && !hasMerges) {
-        return std::string();
-    }
-
-    int minRow = (std::numeric_limits<int>::max)();
-    int minColumn = (std::numeric_limits<int>::max)();
-    int maxRow = (std::numeric_limits<int>::min)();
-    int maxColumn = (std::numeric_limits<int>::min)();
-
-    for (const auto& pair : persistedCells) {
-        minRow = (std::min)(minRow, pair.first.GetRowIndex());
-        minColumn = (std::min)(minColumn, pair.first.GetColumnIndex());
-        maxRow = (std::max)(maxRow, pair.first.GetRowIndex());
-        maxColumn = (std::max)(maxColumn, pair.first.GetColumnIndex());
-    }
-
-    for (const auto& region : mergeRegions) {
-        minRow = (std::min)(minRow, region.GetFirstRow());
-        minColumn = (std::min)(minColumn, region.GetFirstColumn());
-        maxRow = (std::max)(maxRow, region.GetFirstRow() + region.GetTotalRows() - 1);
-        maxColumn = (std::max)(maxColumn, region.GetFirstColumn() + region.GetTotalColumns() - 1);
-    }
-
-    const auto firstAddress = CellAddress(minRow, minColumn).ToString();
-    const auto lastAddress = CellAddress(maxRow, maxColumn).ToString();
-    return firstAddress == lastAddress
-        ? firstAddress
-        : firstAddress + ":" + lastAddress;
+    return XlsxWorkbookWorksheetWriter::CalculateDimensionReference(
+        persistedCells, mergeRegions);
 }
 
 // ---------------------------------------------------------------------------

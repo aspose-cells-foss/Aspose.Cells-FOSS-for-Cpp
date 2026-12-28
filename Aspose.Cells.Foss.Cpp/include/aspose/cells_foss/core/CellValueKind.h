@@ -19,6 +19,8 @@ enum class CellValueKind
     DateTime = 4,
     /// Formula.
     Formula = 5,
+    /// Error.
+    Error = 6,
 };
 
 }}}  // namespace Aspose::Cells_FOSS::Core

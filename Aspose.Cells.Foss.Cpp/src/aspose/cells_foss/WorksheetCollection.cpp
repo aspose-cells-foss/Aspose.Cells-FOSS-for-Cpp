@@ -115,7 +115,7 @@ void WorksheetCollection::SetActiveSheetIndex(int value)
 std::string WorksheetCollection::GetActiveSheetName() const
 {
     const int activeIndex = _model.GetActiveSheetIndex();
-    return _model.GetWorksheets()[static_cast<std::size_t>(activeIndex)].GetName();
+    return _model.GetWorksheets()[static_cast<std::size_t>(activeIndex)]->GetName();
 }
 
 void WorksheetCollection::SetActiveSheetName(std::string_view value)
@@ -145,9 +145,10 @@ int WorksheetCollection::Add(std::string_view sheetName)
     }
 
     _workbook.EnsureUniqueSheetName(sheetName);
-    _model.GetWorksheets().emplace_back(sheetName);
+    auto wsModel = std::make_shared<Core::WorksheetModel>(sheetName);
+    _model.GetWorksheets().push_back(wsModel);
     _worksheets.push_back(
-        std::make_unique<Worksheet>(_workbook, _model.GetWorksheets().back()));
+        std::make_unique<Worksheet>(_workbook, *wsModel));
     return static_cast<int>(_model.GetWorksheets().size()) - 1;
 }
 
@@ -171,10 +172,17 @@ void WorksheetCollection::RemoveAt(int index)
 {
     auto& worksheets = _model.GetWorksheets();
 
+    if (index < 0 || index >= static_cast<int>(_worksheets.size())) {
+        throw CellsException("Worksheet index was out of range.");
+    }
+
     if (static_cast<int>(worksheets.size()) == 1) {
         throw CellsException("A workbook must contain at least one worksheet.");
     }
 
+    // Destroy the removed wrapper first (while its WorksheetModel is still alive),
+    // then erase the model; surviving Worksheet& and Cell references stay valid.
+    _worksheets.erase(_worksheets.begin() + index);
     worksheets.erase(worksheets.begin() + index);
 
     int activeIndex = _model.GetActiveSheetIndex();
@@ -193,8 +201,6 @@ void WorksheetCollection::RemoveAt(int index)
             view.SetFirstSheet(static_cast<int>(worksheets.size()) - 1);
         }
     }
-
-    RebuildWrappers();
 }
 
 // ---------------------------------------------------------------------------
@@ -224,7 +230,7 @@ void WorksheetCollection::RebuildWrappers()
     _worksheets.reserve(models.size());
     for (auto& wsModel : models) {
         _worksheets.push_back(
-            std::make_unique<Worksheet>(_workbook, wsModel));
+            std::make_unique<Worksheet>(_workbook, *wsModel));
     }
 }
 
@@ -232,7 +238,7 @@ int WorksheetCollection::IndexOf(std::string_view name) const
 {
     const auto& worksheets = _model.GetWorksheets();
     for (std::size_t i = 0; i < worksheets.size(); ++i) {
-        if (EqualsIgnoreCase(worksheets[i].GetName(), name)) {
+        if (EqualsIgnoreCase(worksheets[i]->GetName(), name)) {
             return static_cast<int>(i);
         }
     }

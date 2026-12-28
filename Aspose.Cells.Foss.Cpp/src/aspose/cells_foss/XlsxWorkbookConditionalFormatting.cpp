@@ -52,7 +52,7 @@ std::vector<XmlElement> XlsxWorkbookConditionalFormatting::BuildConditionalForma
             std::vector<XmlElement>{});
 
         for (std::size_t conditionIndex = 0; conditionIndex < formatting.GetConditions().size(); ++conditionIndex) {
-            auto rule = BuildConditionRule(formatting, formatting.GetConditions()[conditionIndex],
+            auto rule = BuildConditionRule(formatting, *formatting.GetConditions()[conditionIndex],
                                            static_cast<int>(conditionIndex), stylesheet);
             element.AddChild(std::move(rule));
         }
@@ -104,7 +104,8 @@ void XlsxWorkbookConditionalFormatting::LoadConditionalFormattings(
             continue;
         }
 
-        worksheetModel.GetConditionalFormattings().push_back(std::move(formatting));
+        worksheetModel.GetConditionalFormattings().push_back(
+            std::make_shared<ConditionalFormattingModel>(std::move(formatting)));
     }
 }
 
@@ -367,7 +368,8 @@ bool XlsxWorkbookConditionalFormatting::TryLoadCondition(
         break;
     }
 
-    formatting.GetConditions().push_back(std::move(condition));
+    formatting.GetConditions().push_back(
+        std::make_shared<FormatConditionModel>(std::move(condition)));
     return true;
 }
 
@@ -787,13 +789,13 @@ std::string XlsxWorkbookConditionalFormatting::GetAnchorCellReference(
 // ---------------------------------------------------------------------------
 
 std::vector<ConditionalFormattingModel> XlsxWorkbookConditionalFormatting::GetOrderedConditionalFormattings(
-    const std::vector<ConditionalFormattingModel>& collections)
+    const std::vector<std::shared_ptr<ConditionalFormattingModel>>& collections)
 {
     std::vector<ConditionalFormattingModel> ordered;
     ordered.reserve(collections.size());
 
     for (std::size_t index = 0; index < collections.size(); ++index) {
-        const auto& collection = collections[index];
+        const auto& collection = *collections[index];
         if (collection.GetAreas().empty() || collection.GetConditions().empty()) {
             continue;
         }
@@ -1065,7 +1067,7 @@ std::string XlsxWorkbookConditionalFormatting::ToArgbHex(const ColorValue& color
 
 bool XlsxWorkbookConditionalFormatting::IsEmptyColor(const ColorValue& color)
 {
-    return color.GetA() == 0 && color.GetR() == 0 && color.GetG() == 0 && color.GetB() == 0;
+    return color.IsEmpty();
 }
 
 }}  // namespace Aspose::Cells_FOSS

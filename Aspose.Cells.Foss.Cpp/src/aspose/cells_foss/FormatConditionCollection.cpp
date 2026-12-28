@@ -10,32 +10,32 @@ namespace Aspose {
 namespace Cells_FOSS {
 
 FormatConditionCollection::FormatConditionCollection(
-    std::vector<Core::ConditionalFormattingModel>& owner,
-    Core::ConditionalFormattingModel& model)
-    : _owner(owner)
-    , _model(model)
+    std::vector<std::shared_ptr<Core::ConditionalFormattingModel>>& owner,
+    std::shared_ptr<Core::ConditionalFormattingModel> model)
+    : _owner(&owner)
+    , _model(std::move(model))
 {
 }
 
 FormatCondition FormatConditionCollection::operator[](int index)
 {
-    auto& conditions = _model.GetConditions();
+    auto& conditions = _model->GetConditions();
     if (index < 0 || index >= static_cast<int>(conditions.size()))
     {
         throw CellsException("Format condition index was out of range.");
     }
-    return FormatCondition(_owner, _model,
+    return FormatCondition(*_owner, _model,
                            conditions[static_cast<std::size_t>(index)]);
 }
 
 int FormatConditionCollection::GetCount() const noexcept
 {
-    return static_cast<int>(_model.GetConditions().size());
+    return static_cast<int>(_model->GetConditions().size());
 }
 
 int FormatConditionCollection::GetRangeCount() const noexcept
 {
-    return static_cast<int>(_model.GetAreas().size());
+    return static_cast<int>(_model->GetAreas().size());
 }
 
 int FormatConditionCollection::Add(const CellArea& area, FormatConditionType type,
@@ -54,28 +54,28 @@ int FormatConditionCollection::AddCondition(FormatConditionType type)
 int FormatConditionCollection::AddCondition(FormatConditionType type, OperatorType operatorType,
                                              std::string_view formula1, std::string_view formula2)
 {
-    Core::FormatConditionModel condition;
-    condition.SetType(type);
-    condition.SetOperator(operatorType);
-    condition.SetFormula1(NormalizeFormula(formula1));
-    condition.SetFormula2(NormalizeFormula(formula2));
-    condition.SetPriority(ConditionalFormattingCollection::GetNextPriority(_owner));
-    condition.SetStyle(Core::StyleValue::Default().Clone());
-    InitializeDefaults(condition);
-    _model.GetConditions().push_back(std::move(condition));
-    return static_cast<int>(_model.GetConditions().size()) - 1;
+    auto condition = std::make_shared<Core::FormatConditionModel>();
+    condition->SetType(type);
+    condition->SetOperator(operatorType);
+    condition->SetFormula1(NormalizeFormula(formula1));
+    condition->SetFormula2(NormalizeFormula(formula2));
+    condition->SetPriority(ConditionalFormattingCollection::GetNextPriority(*_owner));
+    condition->SetStyle(Core::StyleValue::Default().Clone());
+    InitializeDefaults(*condition);
+    _model->GetConditions().push_back(std::move(condition));
+    return static_cast<int>(_model->GetConditions().size()) - 1;
 }
 
 void FormatConditionCollection::AddArea(const CellArea& area)
 {
     ValidateArea(area);
-    _model.GetAreas().push_back(area);
-    SortAreas(_model.GetAreas());
+    _model->GetAreas().push_back(area);
+    SortAreas(_model->GetAreas());
 }
 
 CellArea FormatConditionCollection::GetCellArea(int index) const
 {
-    const auto& areas = _model.GetAreas();
+    const auto& areas = _model->GetAreas();
     if (index < 0 || index >= static_cast<int>(areas.size()))
     {
         throw CellsException("Conditional formatting area index was out of range.");
@@ -85,13 +85,13 @@ CellArea FormatConditionCollection::GetCellArea(int index) const
 
 void FormatConditionCollection::RemoveArea(int index)
 {
-    auto& areas = _model.GetAreas();
+    auto& areas = _model->GetAreas();
     if (index < 0 || index >= static_cast<int>(areas.size()))
     {
         throw CellsException("Conditional formatting area index was out of range.");
     }
     areas.erase(areas.begin() + index);
-    RemoveCollectionIfEmpty(_owner, _model);
+    RemoveCollectionIfEmpty(*_owner, *_model);
 }
 
 void FormatConditionCollection::RemoveArea(int startRow, int startColumn,
@@ -103,30 +103,30 @@ void FormatConditionCollection::RemoveArea(int startRow, int startColumn,
 void FormatConditionCollection::RemoveArea(const CellArea& area)
 {
     ValidateArea(area);
-    ReplaceAreas(_model, SubtractAreas(_model.GetAreas(), area));
-    RemoveCollectionIfEmpty(_owner, _model);
+    ReplaceAreas(*_model, SubtractAreas(_model->GetAreas(), area));
+    RemoveCollectionIfEmpty(*_owner, *_model);
 }
 
 void FormatConditionCollection::RemoveCondition(int index)
 {
-    auto& conditions = _model.GetConditions();
+    auto& conditions = _model->GetConditions();
     if (index < 0 || index >= static_cast<int>(conditions.size()))
     {
         throw CellsException("Format condition index was out of range.");
     }
     conditions.erase(conditions.begin() + index);
-    RemoveCollectionIfEmpty(_owner, _model);
+    RemoveCollectionIfEmpty(*_owner, *_model);
 }
 
 void FormatConditionCollection::RemoveCondition(
-    std::vector<Core::ConditionalFormattingModel>& owner,
+    std::vector<std::shared_ptr<Core::ConditionalFormattingModel>>& owner,
     Core::ConditionalFormattingModel& collection,
     Core::FormatConditionModel& model)
 {
     auto& conditions = collection.GetConditions();
     auto it = std::find_if(conditions.begin(), conditions.end(),
-        [&model](const Core::FormatConditionModel& m) {
-            return std::addressof(m) == std::addressof(model);
+        [&model](const std::shared_ptr<Core::FormatConditionModel>& m) {
+            return m.get() == std::addressof(model);
         });
     if (it != conditions.end())
     {
@@ -174,14 +174,14 @@ void FormatConditionCollection::InitializeDefaults(Core::FormatConditionModel& c
 }
 
 void FormatConditionCollection::RemoveCollectionIfEmpty(
-    std::vector<Core::ConditionalFormattingModel>& owner,
+    std::vector<std::shared_ptr<Core::ConditionalFormattingModel>>& owner,
     Core::ConditionalFormattingModel& collection)
 {
     if (collection.GetAreas().empty() || collection.GetConditions().empty())
     {
         auto it = std::find_if(owner.begin(), owner.end(),
-            [&collection](const Core::ConditionalFormattingModel& m) {
-                return std::addressof(m) == std::addressof(collection);
+            [&collection](const std::shared_ptr<Core::ConditionalFormattingModel>& m) {
+                return m.get() == std::addressof(collection);
             });
         if (it != owner.end())
         {

@@ -106,10 +106,7 @@ std::string XlsxWorkbookStylesValueHelpers::ToArgbHex(const Core::ColorValue& co
 
 bool XlsxWorkbookStylesValueHelpers::IsEmptyColor(const Core::ColorValue& color)
 {
-    return color.GetA() == 0
-        && color.GetR() == 0
-        && color.GetG() == 0
-        && color.GetB() == 0;
+    return color.IsEmpty();
 }
 
 bool XlsxWorkbookStylesValueHelpers::FontEquals(const Core::FontValue& left, const Core::FontValue& right)
@@ -120,7 +117,9 @@ bool XlsxWorkbookStylesValueHelpers::FontEquals(const Core::FontValue& left, con
         && left.GetItalic() == right.GetItalic()
         && left.GetUnderline() == right.GetUnderline()
         && left.GetStrikeThrough() == right.GetStrikeThrough()
-        && left.GetColor() == right.GetColor();
+        && left.GetColor() == right.GetColor()
+        && left.GetFamily() == right.GetFamily()
+        && left.GetScheme() == right.GetScheme();
 }
 
 bool XlsxWorkbookStylesValueHelpers::BordersEqual(const Core::BordersValue& left, const Core::BordersValue& right)

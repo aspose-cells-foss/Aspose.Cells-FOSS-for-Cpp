@@ -37,10 +37,33 @@ public:
     void SetColor(const Color& value) noexcept { _color = value; }
 
     /// <summary>
+    /// Checks whether this border equals another border instance.
+    /// </summary>
+    bool Equals(const Border& other) const noexcept
+    {
+        return _lineStyle == other._lineStyle && _color.Equals(other._color);
+    }
+
+    /// <summary>
+    /// Returns a hash code for this border instance.
+    /// </summary>
+    int GetHashCode() const noexcept;
+
+    /// <summary>
     /// Creates a copy of the current instance.
     /// </summary>
     /// <returns>The border.</returns>
     Border Clone() const;
+
+    friend bool operator==(const Border& lhs, const Border& rhs) noexcept
+    {
+        return lhs.Equals(rhs);
+    }
+
+    friend bool operator!=(const Border& lhs, const Border& rhs) noexcept
+    {
+        return !lhs.Equals(rhs);
+    }
 
 private:
     BorderStyleType _lineStyle = BorderStyleType::None;

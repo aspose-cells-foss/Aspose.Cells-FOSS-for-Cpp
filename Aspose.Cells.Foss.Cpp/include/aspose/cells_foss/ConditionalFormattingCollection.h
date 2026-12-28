@@ -1,4 +1,5 @@
 #pragma once
+#include <memory>
 #include <vector>
 
 #include "aspose/cells_foss/core/ConditionalFormattingModel.h"
@@ -18,7 +19,7 @@ public:
     /// </summary>
     /// <param name="collections">The collection of conditional formatting models.</param>
     explicit ConditionalFormattingCollection(
-        std::vector<Core::ConditionalFormattingModel>& collections);
+        std::vector<std::shared_ptr<Core::ConditionalFormattingModel>>& collections);
 
     /// <summary>
     /// Gets the number of items.
@@ -60,10 +61,10 @@ public:
     /// <param name="collections">The collection of conditional formatting models.</param>
     /// <returns>The next priority value.</returns>
     static int GetNextPriority(
-        const std::vector<Core::ConditionalFormattingModel>& collections);
+        const std::vector<std::shared_ptr<Core::ConditionalFormattingModel>>& collections);
 
 private:
-    std::vector<Core::ConditionalFormattingModel>& _collections;
+    std::vector<std::shared_ptr<Core::ConditionalFormattingModel>>& _collections;
 };
 
 }}  // namespace Aspose::Cells_FOSS

@@ -1,6 +1,7 @@
 #include "aspose/cells_foss/core/CellAddress.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <stack>
 #include <string>
 
@@ -47,10 +48,14 @@ CellAddress CellAddress::Parse(std::string_view cellReference)
         throw std::invalid_argument("Cell reference must be non-empty.");
     std::string reference(start, end);
 
-    std::size_t index = 0;
-    int column = 0;
+    constexpr std::int64_t kMaxColumn = 16384;   // XFD
+    constexpr std::int64_t kMaxRow = 1048576;
 
-    // Convert the A1 column prefix into a zero-based index using base-26 letters.
+    std::size_t index = 0;
+    std::int64_t column = 0;
+
+    // Convert the A1 column prefix into a 1-based index using base-26 letters,
+    // checking Excel's XFD limit inside the loop to prevent integer overflow.
     while (index < reference.size() && ((reference[index] >= 'A' && reference[index] <= 'Z') || (reference[index] >= 'a' && reference[index] <= 'z')))
     {
         char letter = reference[index];
@@ -59,23 +64,27 @@ CellAddress CellAddress::Parse(std::string_view cellReference)
         if (letter < 'A' || letter > 'Z')
             throw std::invalid_argument("Cell reference is invalid.");
         column = (column * 26) + (letter - 'A' + 1);
+        if (column > kMaxColumn)
+            throw std::invalid_argument("Cell reference is invalid.");
         index++;
     }
 
-    if (column == 0 || index == reference.size())
+    if (column < 1 || index == reference.size())
         throw std::invalid_argument("Cell reference is invalid.");
 
-    int row = 0;
+    std::int64_t row = 0;
     while (index < reference.size() && reference[index] >= '0' && reference[index] <= '9')
     {
         row = (row * 10) + (reference[index] - '0');
+        if (row > kMaxRow)
+            throw std::invalid_argument("Cell reference is invalid.");
         index++;
     }
 
-    if (index != reference.size() || row <= 0)
+    if (index != reference.size() || row < 1)
         throw std::invalid_argument("Cell reference is invalid.");
 
-    return CellAddress(row - 1, column - 1);
+    return CellAddress(static_cast<int>(row - 1), static_cast<int>(column - 1));
 }
 
 bool CellAddress::Equals(const CellAddress& other) const noexcept

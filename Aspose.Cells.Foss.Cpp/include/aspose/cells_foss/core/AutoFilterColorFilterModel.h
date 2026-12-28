@@ -1,5 +1,8 @@
 #pragma once
 #include <optional>
+#include <utility>
+
+#include "aspose/cells_foss/core/StyleValue.h"
 
 namespace Aspose {
 namespace Cells_FOSS {
@@ -25,6 +28,12 @@ public:
     void SetDifferentialStyleId(std::optional<int> value) noexcept { _differentialStyleId = value; }
 
     /// <summary>
+    /// Gets or sets the resolved differential style value for round-trip preservation.
+    /// </summary>
+    const std::optional<StyleValue>& GetDifferentialStyle() const noexcept { return _differentialStyle; }
+    void SetDifferentialStyle(std::optional<StyleValue> value) { _differentialStyle = std::move(value); }
+
+    /// <summary>
     /// Gets or sets a value indicating whether cell color.
     /// </summary>
     bool GetCellColor() const noexcept { return _cellColor; }
@@ -38,6 +47,7 @@ public:
 private:
     bool _enabled = false;
     std::optional<int> _differentialStyleId;
+    std::optional<StyleValue> _differentialStyle;
     bool _cellColor = false;
 };
 

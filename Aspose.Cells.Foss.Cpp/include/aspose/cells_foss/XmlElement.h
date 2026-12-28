@@ -71,20 +71,27 @@ public:
     /// Gets the qualified name in Clark notation {uri}localname.
     const std::string& GetName() const;
 
+    /// Sets the qualified name in Clark notation {uri}localname.
+    void SetName(std::string qualifiedName);
+
     /// Gets the concatenated text of all descendant text nodes.
     std::string GetValue() const;
 
     /// Returns true if this node represents a text node rather than an element.
     bool IsTextNode() const noexcept;
 
-    /// Gets all attributes as local-name/value pairs.
+    /// Returns true if at least one direct child is a non-text element.
+    bool HasChildElements() const noexcept;
+
+    /// Gets all attributes as name/value pairs.
     std::vector<std::pair<std::string, std::string>> GetAttributes() const;
 
     /// Gets all direct child nodes (elements and text nodes).
     std::vector<XmlElement> GetChildNodes() const;
 
-    /// Gets an attribute by local name. Returns a null XmlAttribute if not found.
-    XmlAttribute GetAttribute(std::string_view localName) const;
+    /// Gets an attribute by Clark name "{uri}local" (exact match) or bare local name.
+    /// Returns a null XmlAttribute if not found.
+    XmlAttribute GetAttribute(std::string_view name) const;
 
     /// Gets all direct child elements with the given qualified name.
     std::vector<XmlElement> GetElements(std::string_view qualifiedName) const;
@@ -107,14 +114,29 @@ public:
         std::vector<std::pair<std::string, std::string>> attributes,
         std::vector<XmlElement> children);
 
+    /// Parses a single root XML element from a UTF-8 XML fragment.
+    static XmlElement Parse(std::string_view xmlFragment);
+
     /// Adds a child element to this element.
     void AddChild(const XmlElement& child);
 
     /// Adds a child element by moving.
     void AddChild(XmlElement&& child);
 
+    /// Removes the matching direct child by underlying node identity.
+    bool RemoveChild(const XmlElement& child);
+
+    /// Removes all direct child nodes.
+    void ClearChildren();
+
     /// Sets an attribute value, adding it if absent or updating if present.
-    void SetAttribute(std::string_view localName, std::string value);
+    void SetAttribute(std::string_view name, std::string value);
+
+    /// Removes an attribute by exact Clark name or exact bare name.
+    bool RemoveAttribute(std::string_view name);
+
+    /// Serializes this element (without XML declaration) as a self-contained UTF-8 XML fragment.
+    std::string ToXmlString() const;
 
 private:
     std::shared_ptr<XmlNodeData> _node;

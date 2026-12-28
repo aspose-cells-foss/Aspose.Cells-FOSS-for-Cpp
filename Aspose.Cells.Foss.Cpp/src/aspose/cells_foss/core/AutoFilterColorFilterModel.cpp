@@ -8,6 +8,7 @@ void AutoFilterColorFilterModel::Clear() noexcept
 {
     _enabled = false;
     _differentialStyleId = std::nullopt;
+    _differentialStyle.reset();
     _cellColor = false;
 }
 

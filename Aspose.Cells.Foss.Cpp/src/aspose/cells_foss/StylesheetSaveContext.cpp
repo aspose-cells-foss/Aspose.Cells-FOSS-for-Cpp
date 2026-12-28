@@ -26,6 +26,13 @@ int StylesheetSaveContext::GetStyleIndex(const Core::CellRecord& record) const
     return it != _styleIndices.end() ? it->second : 0;
 }
 
+int StylesheetSaveContext::GetStyleIndex(const Core::StyleValue& style) const
+{
+    const std::string key = XlsxWorkbookStyles::GetStyleKey(style);
+    const auto it = _styleIndices.find(key);
+    return it != _styleIndices.end() ? it->second : 0;
+}
+
 std::optional<int> StylesheetSaveContext::GetDifferentialStyleIndex(
     const Core::FormatConditionModel& condition) const
 {
@@ -34,7 +41,13 @@ std::optional<int> StylesheetSaveContext::GetDifferentialStyleIndex(
         return std::nullopt;
     }
 
-    const std::string key = XlsxWorkbookStyles::GetStyleKey(condition.GetStyle());
+    return GetDifferentialStyleIndex(condition.GetStyle());
+}
+
+std::optional<int> StylesheetSaveContext::GetDifferentialStyleIndex(
+    const Core::StyleValue& style) const
+{
+    const std::string key = XlsxWorkbookStyles::GetStyleKey(style);
     const auto it = _differentialStyleIndices.find(key);
     if (it != _differentialStyleIndices.end())
     {

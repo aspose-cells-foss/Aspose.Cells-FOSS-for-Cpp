@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -21,7 +22,8 @@ public:
     /// Initializes a new instance of the ValidationCollection class.
     /// </summary>
     /// <param name="validations">The underlying validation models.</param>
-    explicit ValidationCollection(std::vector<Core::ValidationModel>& validations);
+    explicit ValidationCollection(
+        std::vector<std::shared_ptr<Core::ValidationModel>>& validations);
 
     /// <summary>
     /// Gets the number of items.
@@ -69,9 +71,10 @@ public:
     /// <param name="owner">The owner collection of validation models.</param>
     /// <param name="validation">The validation model.</param>
     /// <param name="area">The cell area.</param>
-    static void AddAreaToValidation(std::vector<Core::ValidationModel>& owner,
-                                    Core::ValidationModel& validation,
-                                    const CellArea& area);
+    static void AddAreaToValidation(
+        std::vector<std::shared_ptr<Core::ValidationModel>>& owner,
+        Core::ValidationModel& validation,
+        const CellArea& area);
 
     /// <summary>
     /// Removes the specified area from the validation.
@@ -79,9 +82,10 @@ public:
     /// <param name="owner">The owner collection of validation models.</param>
     /// <param name="validation">The validation model.</param>
     /// <param name="area">The cell area.</param>
-    static void RemoveAreaFromValidation(std::vector<Core::ValidationModel>& owner,
-                                         Core::ValidationModel& validation,
-                                         const CellArea& area);
+    static void RemoveAreaFromValidation(
+        std::vector<std::shared_ptr<Core::ValidationModel>>& owner,
+        Core::ValidationModel& validation,
+        const CellArea& area);
 
     /// <summary>
     /// Determines whether the specified areas overlap.
@@ -106,12 +110,13 @@ public:
     static int CompareAreas(const CellArea& left, const CellArea& right);
 
 private:
-    std::vector<Core::ValidationModel>& _validations;
+    std::vector<std::shared_ptr<Core::ValidationModel>>& _validations;
 
     static void ValidateArea(const CellArea& area);
-    static void EnsureNoOverlap(std::vector<Core::ValidationModel>& validations,
-                                std::optional<std::reference_wrapper<const Core::ValidationModel>> currentValidation,
-                                const CellArea& candidate);
+    static void EnsureNoOverlap(
+        std::vector<std::shared_ptr<Core::ValidationModel>>& validations,
+        std::optional<std::reference_wrapper<const Core::ValidationModel>> currentValidation,
+        const CellArea& candidate);
     static void ReplaceAreas(Core::ValidationModel& validation,
                              const std::vector<CellArea>& areas);
     static std::vector<CellArea> SubtractAreas(const std::vector<CellArea>& sourceAreas,

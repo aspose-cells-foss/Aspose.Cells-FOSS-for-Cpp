@@ -61,6 +61,21 @@ static std::string TrimEdge(std::string_view value)
     return std::string(value.substr(start, end - start + 1));
 }
 
+static bool IsNullOrWhiteSpace(std::string_view value) noexcept
+{
+    return value.find_first_not_of(" \t\n\r\f\v") == std::string_view::npos;
+}
+
+static std::string ReadOptionalTrimmedAttribute(const XmlElement& element,
+                                                std::string_view attributeName)
+{
+    auto attr = element.GetAttribute(attributeName);
+    if (attr.IsNull()) {
+        return std::string();
+    }
+    return TrimEdge(attr.GetValue());
+}
+
 // ---------------------------------------------------------------------------
 // FormatColor
 // ---------------------------------------------------------------------------
@@ -134,7 +149,43 @@ bool XlsxWorkbookWorksheetViews::WorksheetViewIsDefault(
         && view.GetShowRowColumnHeaders()
         && view.GetShowZeros()
         && !view.GetRightToLeft()
-        && view.GetZoomScale() == 100;
+        && view.GetZoomScale() == 100
+        && IsNullOrWhiteSpace(view.GetViewType())
+        && IsNullOrWhiteSpace(view.GetTopLeftCell())
+        && !view.GetTabSelected()
+        && IsNullOrWhiteSpace(view.GetSelectionActiveCell())
+        && IsNullOrWhiteSpace(view.GetSelectionSqref());
+}
+
+XmlElement XlsxWorkbookWorksheetViews::BuildSelectionElement(
+    const WorksheetViewModel& view)
+{
+    if (IsNullOrWhiteSpace(view.GetSelectionActiveCell()) &&
+        IsNullOrWhiteSpace(view.GetSelectionSqref())) {
+        return XmlElement();
+    }
+
+    auto selection = XmlElement::MakeElement(MainNs + "selection");
+    if (!IsNullOrWhiteSpace(view.GetSelectionActiveCell())) {
+        selection.SetAttribute("activeCell", view.GetSelectionActiveCell());
+    }
+    if (!IsNullOrWhiteSpace(view.GetSelectionSqref())) {
+        selection.SetAttribute("sqref", view.GetSelectionSqref());
+    }
+    return selection;
+}
+
+void XlsxWorkbookWorksheetViews::LoadPrimarySelection(
+    WorksheetViewModel& view,
+    const XmlElement& sheetViewElement)
+{
+    auto selection = sheetViewElement.GetElement(MainNs + "selection");
+    if (selection.IsNull()) {
+        return;
+    }
+
+    view.SetSelectionActiveCell(ReadOptionalTrimmedAttribute(selection, "activeCell"));
+    view.SetSelectionSqref(ReadOptionalTrimmedAttribute(selection, "sqref"));
 }
 
 // ---------------------------------------------------------------------------
@@ -232,6 +283,23 @@ XmlElement XlsxWorkbookWorksheetViews::BuildWorksheetViewsElement(
             std::to_string(worksheet.GetView().GetZoomScale()));
     }
 
+    if (!IsNullOrWhiteSpace(worksheet.GetView().GetViewType())) {
+        sheetView.SetAttribute("view", worksheet.GetView().GetViewType());
+    }
+
+    if (!IsNullOrWhiteSpace(worksheet.GetView().GetTopLeftCell())) {
+        sheetView.SetAttribute("topLeftCell", worksheet.GetView().GetTopLeftCell());
+    }
+
+    if (worksheet.GetView().GetTabSelected()) {
+        sheetView.SetAttribute("tabSelected", "1");
+    }
+
+    auto selection = BuildSelectionElement(worksheet.GetView());
+    if (!selection.IsNull()) {
+        sheetView.AddChild(std::move(selection));
+    }
+
     auto sheetViews = XmlElement::MakeElement(MainNs + "sheetViews");
     sheetViews.AddChild(std::move(sheetView));
     return sheetViews;
@@ -297,6 +365,11 @@ void XlsxWorkbookWorksheetViews::LoadSheetView(
     worksheetModel.GetView().SetShowZeros(true);
     worksheetModel.GetView().SetRightToLeft(false);
     worksheetModel.GetView().SetZoomScale(100);
+    worksheetModel.GetView().SetViewType({});
+    worksheetModel.GetView().SetTopLeftCell({});
+    worksheetModel.GetView().SetTabSelected(false);
+    worksheetModel.GetView().SetSelectionActiveCell({});
+    worksheetModel.GetView().SetSelectionSqref({});
 
     if (sheetViewElement.IsNull()) {
         return;
@@ -326,6 +399,19 @@ void XlsxWorkbookWorksheetViews::LoadSheetView(
         ParseZoomScale(
             sheetViewElement.GetAttribute("zoomScale"),
             diagnostics, options, sheetName));
+
+    worksheetModel.GetView().SetViewType(
+        ReadOptionalTrimmedAttribute(sheetViewElement, "view"));
+
+    worksheetModel.GetView().SetTopLeftCell(
+        ReadOptionalTrimmedAttribute(sheetViewElement, "topLeftCell"));
+
+    worksheetModel.GetView().SetTabSelected(
+        ParseBooleanViewAttribute(
+            sheetViewElement.GetAttribute("tabSelected"),
+            false, diagnostics, options, sheetName, "tabSelected"));
+
+    LoadPrimarySelection(worksheetModel.GetView(), sheetViewElement);
 }
 
 // ---------------------------------------------------------------------------

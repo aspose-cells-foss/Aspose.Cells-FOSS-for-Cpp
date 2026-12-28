@@ -204,13 +204,55 @@ TEST(CompatibilityTests, file_and_stream_roundtrip_preserve_autofilter)
 
 TEST(CompatibilityTests, excel_input_autofilter_roundtrip_preserves_header_only_range)
 {
-    const auto inputPath = ResolveRepositoryFile("Input", "Autofilter.xlsx");
+    TempDir temp("compat-input-autofilter");
+    const auto inputPath = temp.Path("autofilter-input.xlsx");
+    Package::CreatePackage(inputPath, {
+        {"[Content_Types].xml",
+         "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+         "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+         "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\" />"
+         "<Default Extension=\"xml\" ContentType=\"application/xml\" />"
+         "<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\" />"
+         "<Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\" />"
+         "</Types>"},
+        {"_rels/.rels",
+         "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+         "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+         "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\" />"
+         "</Relationships>"},
+        {"xl/workbook.xml",
+         "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+         "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">"
+         "<sheets><sheet name=\"Sheet1\" sheetId=\"1\" r:id=\"rId1\" /></sheets>"
+         "<definedNames>"
+         "<definedName name=\"_xlnm._FilterDatabase\" localSheetId=\"0\" hidden=\"1\">'Sheet1'!$A$2:$C$2</definedName>"
+         "</definedNames>"
+         "</workbook>"},
+        {"xl/_rels/workbook.xml.rels",
+         "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+         "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+         "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\" />"
+         "</Relationships>"},
+        {"xl/worksheets/sheet1.xml",
+         "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+         "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">"
+         "<dimension ref=\"A2:C2\" />"
+         "<sheetData>"
+         "<row r=\"2\">"
+         "<c r=\"A2\" t=\"inlineStr\"><is><t>HeaderA</t></is></c>"
+         "<c r=\"B2\" t=\"inlineStr\"><is><t>HeaderB</t></is></c>"
+         "<c r=\"C2\" t=\"inlineStr\"><is><t>HeaderC</t></is></c>"
+         "</row>"
+         "</sheetData>"
+         "<autoFilter ref=\"A2:C2\" />"
+         "</worksheet>"},
+    });
+
     Workbook workbook(inputPath.string());
     EXPECT_EQ("A2:C2", workbook.GetWorksheets()[0].GetAutoFilter().GetRange());
     EXPECT_EQ(0, workbook.GetWorksheets()[0].GetAutoFilter().GetFilterColumns().GetCount());
     EXPECT_EQ(0, workbook.GetWorksheets()[0].GetAutoFilter().GetSortState().GetSortConditions().GetCount());
 
-    TempDir temp("compat-input-autofilter");
     const auto roundtripPath = temp.Path("autofilter-roundtrip.xlsx");
     workbook.Save(roundtripPath.string());
 

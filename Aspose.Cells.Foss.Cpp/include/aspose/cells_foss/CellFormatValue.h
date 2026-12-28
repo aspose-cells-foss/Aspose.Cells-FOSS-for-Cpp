@@ -54,6 +54,12 @@ public:
     const Core::ProtectionValue& GetProtection() const noexcept { return _protection; }
     void SetProtection(const Core::ProtectionValue& value) { _protection = value; }
 
+    /// <summary>
+    /// Gets or sets whether quote prefix is enabled on this xf record.
+    /// </summary>
+    bool GetQuotePrefix() const noexcept { return _quotePrefix; }
+    void SetQuotePrefix(bool value) noexcept { _quotePrefix = value; }
+
 private:
     int _numFmtId = 0;
     int _fontId = 0;
@@ -61,6 +67,7 @@ private:
     int _borderId = 0;
     Core::AlignmentValue _alignment;
     Core::ProtectionValue _protection;
+    bool _quotePrefix = false;
 };
 
 }}  // namespace Aspose::Cells_FOSS

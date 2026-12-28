@@ -1,5 +1,6 @@
 #include "aspose/cells_foss/XlsxWorkbookArchiveHelpers.h"
 #include "aspose/cells_foss/XlsxWorkbookSerializerCommon.h"
+#include "aspose/cells_foss/core/InvariantNumber.h"
 
 #include <algorithm>
 #include <cctype>
@@ -48,11 +49,31 @@ XmlDocument XlsxWorkbookArchiveHelpers::LoadDocument(const ZipArchiveEntry& entr
 }
 
 // ---------------------------------------------------------------------------
-// LoadRelationships
+// ReadEntryTextUtf8
 // ---------------------------------------------------------------------------
 
-std::unordered_map<std::string, std::string>
-XlsxWorkbookArchiveHelpers::LoadRelationships(
+std::string XlsxWorkbookArchiveHelpers::ReadEntryTextUtf8(const ZipArchiveEntry& entry)
+{
+    if (entry.IsNull()) {
+        return {};
+    }
+    const auto& rawData = entry.Open();
+    std::size_t offset = 0;
+    if (rawData.size() >= 3 &&
+        rawData[0] == 0xEF && rawData[1] == 0xBB && rawData[2] == 0xBF) {
+        offset = 3;
+    }
+    return std::string(
+        reinterpret_cast<const char*>(rawData.data() + offset),
+        rawData.size() - offset);
+}
+
+// ---------------------------------------------------------------------------
+// LoadPackageRelationships
+// ---------------------------------------------------------------------------
+
+std::vector<PackageRelationship>
+XlsxWorkbookArchiveHelpers::LoadPackageRelationships(
     const ZipArchive& archive,
     std::string_view relationshipsUri,
     std::string_view sourceUri)
@@ -63,23 +84,81 @@ XlsxWorkbookArchiveHelpers::LoadRelationships(
     }
 
     auto document = LoadDocument(entry);
-    std::unordered_map<std::string, std::string> relationships;
+    std::vector<PackageRelationship> result;
 
     const auto& root = document.GetRoot();
-    if (!root.IsNull()) {
-        const auto relElements = root.GetElements(
-            XlsxWorkbookSerializerCommon::PackageRelationshipNs + "Relationship");
-        for (const auto& rel : relElements) {
-            const auto idAttr = rel.GetAttribute("Id");
-            const auto targetAttr = rel.GetAttribute("Target");
-            if (idAttr.IsNull() || idAttr.GetValue().empty() ||
-                targetAttr.IsNull() || targetAttr.GetValue().empty()) {
-                continue;
-            }
-            relationships[idAttr.GetValue()] = ResolvePartUri(sourceUri, targetAttr.GetValue());
-        }
+    if (root.IsNull()) {
+        return result;
     }
 
+    const auto relElements = root.GetElements(
+        XlsxWorkbookSerializerCommon::PackageRelationshipNs + "Relationship");
+    result.reserve(relElements.size());
+
+    for (const auto& rel : relElements) {
+        const auto idAttr = rel.GetAttribute("Id");
+        const auto targetAttr = rel.GetAttribute("Target");
+        if (idAttr.IsNull() || idAttr.GetValue().empty() ||
+            targetAttr.IsNull() || targetAttr.GetValue().empty()) {
+            continue;
+        }
+
+        PackageRelationship entryRel;
+        entryRel.id = idAttr.GetValue();
+        const auto typeAttr = rel.GetAttribute("Type");
+        if (!typeAttr.IsNull()) {
+            entryRel.type = typeAttr.GetValue();
+        }
+        entryRel.target = targetAttr.GetValue();
+        const auto modeAttr = rel.GetAttribute("TargetMode");
+        if (!modeAttr.IsNull()) {
+            entryRel.targetMode = modeAttr.GetValue();
+        }
+
+        const bool isExternal = RelationshipPointsTo(entryRel.targetMode, "External");
+        if (!isExternal) {
+            entryRel.resolvedPartUri = ResolvePartUri(sourceUri, entryRel.target);
+        }
+
+        result.push_back(std::move(entryRel));
+    }
+
+    return result;
+}
+
+// ---------------------------------------------------------------------------
+// FindPackageRelationshipTargetByType
+// ---------------------------------------------------------------------------
+
+std::string XlsxWorkbookArchiveHelpers::FindPackageRelationshipTargetByType(
+    const std::vector<PackageRelationship>& relationships,
+    std::string_view relationshipType)
+{
+    for (const auto& rel : relationships) {
+        if (!rel.resolvedPartUri.empty() &&
+            RelationshipPointsTo(rel.type, relationshipType)) {
+            return rel.resolvedPartUri;
+        }
+    }
+    return {};
+}
+
+// ---------------------------------------------------------------------------
+// LoadRelationships
+// ---------------------------------------------------------------------------
+
+std::unordered_map<std::string, std::string>
+XlsxWorkbookArchiveHelpers::LoadRelationships(
+    const ZipArchive& archive,
+    std::string_view relationshipsUri,
+    std::string_view sourceUri)
+{
+    const auto pkgRels = LoadPackageRelationships(archive, relationshipsUri, sourceUri);
+    std::unordered_map<std::string, std::string> relationships;
+    relationships.reserve(pkgRels.size());
+    for (const auto& rel : pkgRels) {
+        relationships[rel.id] = rel.resolvedPartUri.empty() ? rel.target : rel.resolvedPartUri;
+    }
     return relationships;
 }
 
@@ -119,6 +198,35 @@ std::string XlsxWorkbookArchiveHelpers::FindRelationshipTargetByType(
 // LoadSharedStrings
 // ---------------------------------------------------------------------------
 
+namespace {
+
+std::vector<std::string> LoadSharedStringsFromUri(
+    const ZipArchive& archive,
+    std::string_view sharedStringsUri)
+{
+    auto entry = XlsxWorkbookArchiveHelpers::GetEntry(archive, sharedStringsUri);
+    if (entry.IsNull()) {
+        return {};
+    }
+
+    auto document = XlsxWorkbookArchiveHelpers::LoadDocument(entry);
+    std::vector<std::string> items;
+
+    const auto& root = document.GetRoot();
+    if (!root.IsNull()) {
+        const auto siElements = root.GetElements(
+            XlsxWorkbookSerializerCommon::MainNs + "si");
+        items.reserve(siElements.size());
+        for (const auto& item : siElements) {
+            items.push_back(XlsxWorkbookArchiveHelpers::ReadInlineString(item));
+        }
+    }
+
+    return items;
+}
+
+}  // namespace
+
 std::vector<std::string> XlsxWorkbookArchiveHelpers::LoadSharedStrings(
     const ZipArchive& archive,
     const std::unordered_map<std::string, std::string>& workbookRelationships,
@@ -144,25 +252,26 @@ std::vector<std::string> XlsxWorkbookArchiveHelpers::LoadSharedStrings(
         sharedStringsUri = "/xl/sharedStrings.xml";
     }
 
-    auto entry = GetEntry(archive, sharedStringsUri);
-    if (entry.IsNull()) {
-        return {};
+    return LoadSharedStringsFromUri(archive, sharedStringsUri);
+}
+
+std::vector<std::string> XlsxWorkbookArchiveHelpers::LoadSharedStrings(
+    const ZipArchive& archive,
+    const std::vector<PackageRelationship>& workbookPackageRels,
+    const LoadOptions& options,
+    LoadDiagnostics& diagnostics)
+{
+    (void)options;
+    (void)diagnostics;
+
+    std::string sharedStringsUri = FindPackageRelationshipTargetByType(
+        workbookPackageRels,
+        XlsxWorkbookSerializerCommon::SharedStringsRelationshipType);
+    if (sharedStringsUri.empty()) {
+        sharedStringsUri = "/xl/sharedStrings.xml";
     }
 
-    auto document = LoadDocument(entry);
-    std::vector<std::string> items;
-
-    const auto& root = document.GetRoot();
-    if (!root.IsNull()) {
-        const auto siElements = root.GetElements(
-            XlsxWorkbookSerializerCommon::MainNs + "si");
-        items.reserve(siElements.size());
-        for (const auto& item : siElements) {
-            items.push_back(ReadInlineString(item));
-        }
-    }
-
-    return items;
+    return LoadSharedStringsFromUri(archive, sharedStringsUri);
 }
 
 // ---------------------------------------------------------------------------
@@ -266,23 +375,11 @@ std::optional<int> XlsxWorkbookArchiveHelpers::ParseIntAttribute(
     if (attribute.IsNull()) {
         return std::nullopt;
     }
-    const auto& value = attribute.GetValue();
-    if (value.empty()) {
+    int result = 0;
+    if (!Core::InvariantNumber::TryParseInt(attribute.GetValue(), result)) {
         return std::nullopt;
     }
-    try {
-        size_t pos = 0;
-        const long result = std::stol(value, &pos, 10);
-        if (pos != value.size()) {
-            return std::nullopt;
-        }
-        if (result < std::numeric_limits<int>::min() || result > std::numeric_limits<int>::max()) {
-            return std::nullopt;
-        }
-        return static_cast<int>(result);
-    } catch (...) {
-        return std::nullopt;
-    }
+    return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -295,20 +392,11 @@ std::optional<double> XlsxWorkbookArchiveHelpers::ParseDoubleAttribute(
     if (attribute.IsNull()) {
         return std::nullopt;
     }
-    const auto& value = attribute.GetValue();
-    if (value.empty()) {
+    double result = 0.0;
+    if (!Core::InvariantNumber::TryParseDouble(attribute.GetValue(), result)) {
         return std::nullopt;
     }
-    try {
-        size_t pos = 0;
-        const double result = std::stod(value, &pos);
-        if (pos != value.size()) {
-            return std::nullopt;
-        }
-        return result;
-    } catch (...) {
-        return std::nullopt;
-    }
+    return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -341,6 +429,35 @@ std::string XlsxWorkbookArchiveHelpers::NormalizeFormula(std::string_view value)
 // ReadInlineString
 // ---------------------------------------------------------------------------
 
+namespace {
+
+void CollectInlineTextSkippingPhonetic(const XmlElement& element,
+                                       const std::string& mainNsT,
+                                       const std::string& mainNsRPh,
+                                       std::vector<std::string>& textNodes,
+                                       bool& skippedPhonetic)
+{
+    if (element.IsNull() || element.IsTextNode()) {
+        return;
+    }
+    if (element.GetName() == mainNsRPh) {
+        skippedPhonetic = true;
+        return;
+    }
+    if (element.GetName() == mainNsT) {
+        textNodes.push_back(element.GetValue());
+        return;
+    }
+    for (const auto& child : element.GetChildNodes()) {
+        if (!child.IsTextNode()) {
+            CollectInlineTextSkippingPhonetic(child, mainNsT, mainNsRPh,
+                                              textNodes, skippedPhonetic);
+        }
+    }
+}
+
+}  // namespace
+
 std::string XlsxWorkbookArchiveHelpers::ReadInlineString(
     const XmlElement& inlineStringElement)
 {
@@ -349,14 +466,12 @@ std::string XlsxWorkbookArchiveHelpers::ReadInlineString(
     }
 
     const auto mainNsT = XlsxWorkbookSerializerCommon::MainNs + "t";
+    const auto mainNsRPh = XlsxWorkbookSerializerCommon::MainNs + "rPh";
     std::vector<std::string> textNodes;
+    bool skippedPhonetic = false;
 
-    const auto descendants = inlineStringElement.GetDescendantsAndSelf();
-    for (const auto& element : descendants) {
-        if (element.GetName() == mainNsT) {
-            textNodes.push_back(element.GetValue());
-        }
-    }
+    CollectInlineTextSkippingPhonetic(inlineStringElement, mainNsT, mainNsRPh,
+                                      textNodes, skippedPhonetic);
 
     if (!textNodes.empty()) {
         std::string result;
@@ -371,6 +486,10 @@ std::string XlsxWorkbookArchiveHelpers::ReadInlineString(
         return result;
     }
 
+    if (skippedPhonetic) {
+        return {};
+    }
+
     return inlineStringElement.GetValue();
 }
 
@@ -382,52 +501,37 @@ bool XlsxWorkbookArchiveHelpers::TryParseNumber(
     std::string_view rawValue,
     CellValue& numberValue)
 {
-    const std::string raw(rawValue);
+    double doubleValue = 0.0;
+    if (!Core::InvariantNumber::TryParseDouble(rawValue, doubleValue)) {
+        return false;
+    }
 
-    const bool hasExponent = raw.find('e') != std::string::npos ||
-                             raw.find('E') != std::string::npos;
+    const bool hasExponent = rawValue.find('e') != std::string_view::npos ||
+                             rawValue.find('E') != std::string_view::npos;
 
     if (!hasExponent) {
-        std::istringstream iss(raw);
-        iss.imbue(std::locale::classic());
-        long double decValue = 0;
-        iss >> decValue;
-        if (!iss.fail() && iss.eof()) {
-            const bool hasDot = raw.find('.') != std::string::npos;
-            const bool hasComma = raw.find(',') != std::string::npos;
-            if (!hasDot && !hasComma) {
-                const auto truncated = std::trunc(decValue);
-                if (truncated == decValue &&
-                    decValue >= static_cast<long double>(std::numeric_limits<int>::min()) &&
-                    decValue <= static_cast<long double>(std::numeric_limits<int>::max())) {
-                    numberValue = CellValue(static_cast<int>(truncated));
-                    return true;
-                }
-            }
-            numberValue = CellValue(static_cast<double>(decValue));
-            return true;
-        }
-    }
-
-    try {
-        size_t pos = 0;
-        const double doubleValue = std::stod(raw, &pos);
-        if (pos == raw.size()) {
-            const double remainder = std::fmod(doubleValue, 1.0);
-            if (std::abs(remainder) < std::numeric_limits<double>::epsilon() &&
-                doubleValue >= static_cast<double>(std::numeric_limits<int>::min()) &&
-                doubleValue <= static_cast<double>(std::numeric_limits<int>::max())) {
-                numberValue = CellValue(static_cast<int>(doubleValue));
+        const bool hasDot = rawValue.find('.') != std::string_view::npos;
+        const bool hasComma = rawValue.find(',') != std::string_view::npos;
+        if (!hasDot && !hasComma) {
+            int intValue = 0;
+            if (Core::InvariantNumber::TryParseInt(rawValue, intValue)) {
+                numberValue = CellValue(intValue);
                 return true;
             }
-            numberValue = CellValue(doubleValue);
-            return true;
         }
-    } catch (...) {
-        // Fall through to return false
+        numberValue = CellValue(doubleValue);
+        return true;
     }
 
-    return false;
+    const double remainder = std::fmod(doubleValue, 1.0);
+    if (std::abs(remainder) < std::numeric_limits<double>::epsilon() &&
+        doubleValue >= static_cast<double>(std::numeric_limits<int>::min()) &&
+        doubleValue <= static_cast<double>(std::numeric_limits<int>::max())) {
+        numberValue = CellValue(static_cast<int>(doubleValue));
+        return true;
+    }
+    numberValue = CellValue(doubleValue);
+    return true;
 }
 
 // ---------------------------------------------------------------------------

@@ -9,6 +9,7 @@
 #include "aspose/cells_foss/core/CellAddress.h"
 #include "aspose/cells_foss/core/CellValueKind.h"
 #include "aspose/cells_foss/core/FontValue.h"
+#include "aspose/cells_foss/core/InvariantNumber.h"
 #include "aspose/cells_foss/core/NumberFormatValue.h"
 
 #include <algorithm>
@@ -34,27 +35,7 @@ const XNamespace& MainNs = XlsxWorkbookSerializerCommon::MainNs;
 /// at least one digit before the decimal, up to 4 decimal places, trailing zeros removed.
 std::string FormatFont(double value)
 {
-    char buf[64];
-    const int n = std::snprintf(buf, sizeof(buf), "%.4f", value);
-    if (n < 0 || n >= static_cast<int>(sizeof(buf)))
-    {
-        return std::to_string(value);
-    }
-    std::string result(buf, static_cast<std::size_t>(n));
-    const auto dotPos = result.find('.');
-    if (dotPos != std::string::npos)
-    {
-        const auto lastNonZero = result.find_last_not_of('0');
-        if (lastNonZero == dotPos)
-        {
-            result.erase(dotPos);
-        }
-        else
-        {
-            result.erase(lastNonZero + 1);
-        }
-    }
-    return result;
+    return Core::InvariantNumber::FormatDoubleFixedTrimmed(value, 4);
 }
 
 /// Returns ARGB hex string for a ColorValue (uppercase, 8 characters).
@@ -79,6 +60,25 @@ FillValue ToFillValue(const Core::StyleValue& style)
     return fv;
 }
 
+/// Returns canonical key for a ColorValue (distinguishing theme, tint, indexed, and RGB).
+std::string GetColorKey(const Core::ColorValue& color)
+{
+    if (color.GetThemeIndex().has_value())
+    {
+        std::string key = "T" + std::to_string(*color.GetThemeIndex());
+        if (color.GetTint().has_value())
+        {
+            key += "_" + Core::InvariantNumber::FormatDoubleRoundTrip(*color.GetTint());
+        }
+        return key;
+    }
+    if (color.GetIndexed().has_value())
+    {
+        return "I" + std::to_string(*color.GetIndexed());
+    }
+    return ToArgbHex(color);
+}
+
 /// Returns canonical key for a FontValue.
 std::string GetFontKey(const Core::FontValue& font)
 {
@@ -87,9 +87,14 @@ std::string GetFontKey(const Core::FontValue& font)
        << FormatFont(font.GetSize()) << '|'
        << (font.GetBold() ? '1' : '0') << '|'
        << (font.GetItalic() ? '1' : '0') << '|'
-       << (font.GetUnderline() ? '1' : '0') << '|'
+       << static_cast<int>(font.GetUnderline()) << '|'
        << (font.GetStrikeThrough() ? '1' : '0') << '|'
-       << ToArgbHex(font.GetColor());
+       << GetColorKey(font.GetColor()) << '|';
+    if (font.GetFamily().has_value())
+    {
+        os << *font.GetFamily();
+    }
+    os << '|' << static_cast<int>(font.GetScheme());
     return os.str();
 }
 
@@ -98,8 +103,8 @@ std::string GetFillKey(const FillValue& fill)
 {
     std::ostringstream os;
     os << static_cast<int>(fill.GetPattern()) << '|'
-       << ToArgbHex(fill.GetForegroundColor()) << '|'
-       << ToArgbHex(fill.GetBackgroundColor());
+       << GetColorKey(fill.GetForegroundColor()) << '|'
+       << GetColorKey(fill.GetBackgroundColor());
     return os.str();
 }
 
@@ -108,7 +113,7 @@ std::string GetBorderSideKey(const Core::BorderSideValue& border)
 {
     std::ostringstream os;
     os << static_cast<int>(border.GetStyle()) << '|'
-       << ToArgbHex(border.GetColor());
+       << GetColorKey(border.GetColor());
     return os.str();
 }
 
@@ -229,17 +234,106 @@ std::vector<std::pair<Core::CellAddress, Core::CellRecord>> CollectPersistedCell
     return persistedEntries;
 }
 
-/// Checks if a string is null/empty/whitespace (matching C# string.IsNullOrWhiteSpace).
-bool IsNullOrWhiteSpace(const std::string& s)
+/// Registers a single StyleValue in cellFormats if not already interned.
+void AddStyleEntry(
+    const Core::StyleValue& style,
+    std::unordered_map<std::string, int>& styleIndices,
+    std::vector<CellFormatValue>& cellFormats,
+    std::vector<Core::FontValue>& fonts,
+    std::unordered_map<std::string, int>& fontIds,
+    std::vector<FillValue>& fills,
+    std::unordered_map<std::string, int>& fillIds,
+    std::vector<Core::BordersValue>& borders,
+    std::unordered_map<std::string, int>& borderIds,
+    std::unordered_map<std::string, int>& customNumberFormatIds,
+    std::vector<std::pair<int, std::string>>& customNumberFormats,
+    int& nextCustomNumberFormatId)
 {
-    for (char c : s)
+    const std::string styleKey = XlsxWorkbookStyles::GetStyleKey(style);
+    if (styleIndices.count(styleKey) > 0)
     {
-        if (static_cast<unsigned char>(c) > 32)
+        return;
+    }
+
+    const int fontId = Intern(fontIds, fonts, style.GetFont(), GetFontKey);
+    const int fillId = Intern(fillIds, fills, ToFillValue(style), GetFillKey);
+    const int borderId = Intern(borderIds, borders, style.GetBorders(), GetBordersKey);
+    const int numFmtId = ResolveNumberFormatId(
+        style.GetNumberFormat(), customNumberFormatIds,
+        customNumberFormats, nextCustomNumberFormatId);
+
+    styleIndices[styleKey] = static_cast<int>(cellFormats.size());
+    CellFormatValue cf;
+    cf.SetNumFmtId(numFmtId);
+    cf.SetFontId(fontId);
+    cf.SetFillId(fillId);
+    cf.SetBorderId(borderId);
+    cf.SetAlignment(style.GetAlignment().Clone());
+    cf.SetProtection(style.GetProtection().Clone());
+    cf.SetQuotePrefix(style.GetQuotePrefix());
+    cellFormats.push_back(std::move(cf));
+}
+
+/// Registers resolved row and column metadata styles for a worksheet.
+void AddWorksheetMetadataStyles(
+    const Core::WorksheetModel& worksheet,
+    std::unordered_map<std::string, int>& styleIndices,
+    std::vector<CellFormatValue>& cellFormats,
+    std::vector<Core::FontValue>& fonts,
+    std::unordered_map<std::string, int>& fontIds,
+    std::vector<FillValue>& fills,
+    std::unordered_map<std::string, int>& fillIds,
+    std::vector<Core::BordersValue>& borders,
+    std::unordered_map<std::string, int>& borderIds,
+    std::unordered_map<std::string, int>& customNumberFormatIds,
+    std::vector<std::pair<int, std::string>>& customNumberFormats,
+    int& nextCustomNumberFormatId)
+{
+    for (const auto& column : worksheet.GetColumns())
+    {
+        if (column.GetStyle().has_value())
         {
-            return false;
+            AddStyleEntry(
+                *column.GetStyle(), styleIndices, cellFormats,
+                fonts, fontIds, fills, fillIds, borders, borderIds,
+                customNumberFormatIds, customNumberFormats, nextCustomNumberFormatId);
         }
     }
-    return true;
+
+    // Iterate rows in deterministic sorted order.
+    std::vector<int> rowIndexes;
+    rowIndexes.reserve(worksheet.GetRows().size());
+    for (const auto& pair : worksheet.GetRows())
+    {
+        if (pair.second.GetStyle().has_value())
+        {
+            rowIndexes.push_back(pair.first);
+        }
+    }
+    std::sort(rowIndexes.begin(), rowIndexes.end());
+    for (const int rowIndex : rowIndexes)
+    {
+        const auto& row = worksheet.GetRows().at(rowIndex);
+        AddStyleEntry(
+            *row.GetStyle(), styleIndices, cellFormats,
+            fonts, fontIds, fills, fillIds, borders, borderIds,
+            customNumberFormatIds, customNumberFormats, nextCustomNumberFormatId);
+    }
+}
+
+void InternDifferentialStyle(
+    const Core::StyleValue& style,
+    std::vector<Core::StyleValue>& differentialFormats,
+    std::unordered_map<std::string, int>& differentialStyleIndices)
+{
+    const std::string styleKey = XlsxWorkbookStyles::GetStyleKey(style);
+    if (differentialStyleIndices.count(styleKey) > 0)
+    {
+        return;
+    }
+
+    differentialStyleIndices[styleKey] = static_cast<int>(differentialFormats.size());
+    differentialFormats.push_back(style.Clone());
 }
 
 }  // anonymous namespace
@@ -287,6 +381,7 @@ StylesheetSaveContext XlsxWorkbookStyles::BuildStylesheet(const Core::WorkbookMo
     normalCellFormat.SetBorderId(0);
     normalCellFormat.SetAlignment(defaultStyle.GetAlignment().Clone());
     normalCellFormat.SetProtection(defaultStyle.GetProtection().Clone());
+    normalCellFormat.SetQuotePrefix(defaultStyle.GetQuotePrefix());
 
     std::vector<CellFormatValue> cellFormats;
     cellFormats.push_back(normalCellFormat);
@@ -297,56 +392,59 @@ StylesheetSaveContext XlsxWorkbookStyles::BuildStylesheet(const Core::WorkbookMo
     std::vector<Core::StyleValue> differentialFormats;
     std::unordered_map<std::string, int> differentialStyleIndices;
 
-    for (const auto& worksheet : model.GetWorksheets())
+    for (const auto& worksheetPtr : model.GetWorksheets())
     {
+        const auto& worksheet = *worksheetPtr;
+        AddWorksheetMetadataStyles(
+            worksheet, styleIndices, cellFormats,
+            fonts, fontIds, fills, fillIds, borders, borderIds,
+            customNumberFormatIds, customNumberFormats, nextCustomNumberFormatId);
+
         const auto persistedEntries = CollectPersistedCellEntries(worksheet, model.GetDefaultStyle());
         for (std::size_t index = 0; index < persistedEntries.size(); ++index)
         {
             const auto& pair = persistedEntries[index];
             const Core::StyleValue style = GetStyleForSerialization(pair.second);
-            const std::string styleKey = GetStyleKey(style);
-            if (styleIndices.count(styleKey) > 0)
-            {
-                continue;
-            }
-
-            const int fontId = Intern(fontIds, fonts, style.GetFont(), GetFontKey);
-            const int fillId = Intern(fillIds, fills, ToFillValue(style), GetFillKey);
-            const int borderId = Intern(borderIds, borders, style.GetBorders(), GetBordersKey);
-            const int numFmtId = ResolveNumberFormatId(
-                style.GetNumberFormat(), customNumberFormatIds,
-                customNumberFormats, nextCustomNumberFormatId);
-
-            styleIndices[styleKey] = static_cast<int>(cellFormats.size());
-            CellFormatValue cf;
-            cf.SetNumFmtId(numFmtId);
-            cf.SetFontId(fontId);
-            cf.SetFillId(fillId);
-            cf.SetBorderId(borderId);
-            cf.SetAlignment(style.GetAlignment().Clone());
-            cf.SetProtection(style.GetProtection().Clone());
-            cellFormats.push_back(std::move(cf));
+            AddStyleEntry(
+                style, styleIndices, cellFormats,
+                fonts, fontIds, fills, fillIds, borders, borderIds,
+                customNumberFormatIds, customNumberFormats, nextCustomNumberFormatId);
         }
 
         for (std::size_t fi = 0; fi < worksheet.GetConditionalFormattings().size(); ++fi)
         {
-            const auto& formatting = worksheet.GetConditionalFormattings()[fi];
+            const auto& formatting = *worksheet.GetConditionalFormattings()[fi];
             for (std::size_t ci = 0; ci < formatting.GetConditions().size(); ++ci)
             {
-                const auto& style = formatting.GetConditions()[ci].GetStyle();
+                const auto& style = formatting.GetConditions()[ci]->GetStyle();
                 if (StylesEqual(style, Core::StyleValue::Default()))
                 {
                     continue;
                 }
 
-                const std::string styleKey = GetStyleKey(style);
-                if (differentialStyleIndices.count(styleKey) > 0)
-                {
-                    continue;
-                }
+                InternDifferentialStyle(style, differentialFormats, differentialStyleIndices);
+            }
+        }
 
-                differentialStyleIndices[styleKey] = static_cast<int>(differentialFormats.size());
-                differentialFormats.push_back(style.Clone());
+        // Preserve differential styles referenced by AutoFilter colorFilter and sortCondition.
+        const auto& autoFilter = worksheet.GetAutoFilter();
+        for (const auto& filterColumn : autoFilter.GetFilterColumns())
+        {
+            if (filterColumn.GetColorFilter().GetEnabled() &&
+                filterColumn.GetColorFilter().GetDifferentialStyle().has_value())
+            {
+                InternDifferentialStyle(
+                    *filterColumn.GetColorFilter().GetDifferentialStyle(),
+                    differentialFormats, differentialStyleIndices);
+            }
+        }
+        for (const auto& sortCondition : autoFilter.GetSortState().GetConditions())
+        {
+            if (sortCondition.GetDifferentialStyle().has_value())
+            {
+                InternDifferentialStyle(
+                    *sortCondition.GetDifferentialStyle(),
+                    differentialFormats, differentialStyleIndices);
             }
         }
     }
@@ -407,7 +505,8 @@ std::string XlsxWorkbookStyles::GetStyleKey(const Core::StyleValue& style)
        << style.GetAlignment().GetReadingOrder() << '|'
        << style.GetAlignment().GetRelativeIndent() << '|'
        << (style.GetProtection().GetIsLocked() ? '1' : '0') << '|'
-       << (style.GetProtection().GetIsHidden() ? '1' : '0');
+       << (style.GetProtection().GetIsHidden() ? '1' : '0') << '|'
+       << (style.GetQuotePrefix() ? '1' : '0');
     return os.str();
 }
 
@@ -415,35 +514,12 @@ std::string XlsxWorkbookStyles::GetStyleKey(const Core::StyleValue& style)
 // LoadStylesheet
 // ---------------------------------------------------------------------------
 
-StylesheetLoadContext XlsxWorkbookStyles::LoadStylesheet(
+namespace {
+
+StylesheetLoadContext LoadStylesheetFromUri(
     const ZipArchive& archive,
-    const std::unordered_map<std::string, std::string>& workbookRelationships,
-    const LoadOptions& options,
-    LoadDiagnostics& diagnostics)
+    std::string_view stylesUri)
 {
-    (void)options;
-    (void)diagnostics;
-
-    std::string stylesUri = XlsxWorkbookArchiveHelpers::FindRelationshipTarget(
-        workbookRelationships, "/xl/styles.xml");
-    if (stylesUri.empty())
-    {
-        if (workbookRelationships.empty())
-        {
-            stylesUri = "/xl/styles.xml";
-        }
-        else
-        {
-            stylesUri = XlsxWorkbookArchiveHelpers::FindRelationshipTargetByType(
-                workbookRelationships,
-                XlsxWorkbookSerializerCommon::StylesRelationshipType);
-        }
-    }
-    if (stylesUri.empty())
-    {
-        stylesUri = "/xl/styles.xml";
-    }
-
     const auto entry = XlsxWorkbookArchiveHelpers::GetEntry(archive, stylesUri);
     if (entry.IsNull())
     {
@@ -615,6 +691,10 @@ StylesheetLoadContext XlsxWorkbookStyles::LoadStylesheet(
             style.SetProtection(std::move(pv));
         }
 
+        style.SetQuotePrefix(
+            XlsxWorkbookArchiveHelpers::ParseBoolAttribute(
+                xf.GetAttribute("quotePrefix")));
+
         context.GetCellFormats().push_back(style);
         if (IsDateNumberFormat(style.GetNumberFormat()))
         {
@@ -629,6 +709,60 @@ StylesheetLoadContext XlsxWorkbookStyles::LoadStylesheet(
 
     context.SetDefaultCellStyle(context.GetCellFormats()[0].Clone());
     return context;
+}
+
+}  // namespace
+
+StylesheetLoadContext XlsxWorkbookStyles::LoadStylesheet(
+    const ZipArchive& archive,
+    const std::unordered_map<std::string, std::string>& workbookRelationships,
+    const LoadOptions& options,
+    LoadDiagnostics& diagnostics)
+{
+    (void)options;
+    (void)diagnostics;
+
+    std::string stylesUri = XlsxWorkbookArchiveHelpers::FindRelationshipTarget(
+        workbookRelationships, "/xl/styles.xml");
+    if (stylesUri.empty())
+    {
+        if (workbookRelationships.empty())
+        {
+            stylesUri = "/xl/styles.xml";
+        }
+        else
+        {
+            stylesUri = XlsxWorkbookArchiveHelpers::FindRelationshipTargetByType(
+                workbookRelationships,
+                XlsxWorkbookSerializerCommon::StylesRelationshipType);
+        }
+    }
+    if (stylesUri.empty())
+    {
+        stylesUri = "/xl/styles.xml";
+    }
+
+    return LoadStylesheetFromUri(archive, stylesUri);
+}
+
+StylesheetLoadContext XlsxWorkbookStyles::LoadStylesheet(
+    const ZipArchive& archive,
+    const std::vector<PackageRelationship>& workbookPackageRels,
+    const LoadOptions& options,
+    LoadDiagnostics& diagnostics)
+{
+    (void)options;
+    (void)diagnostics;
+
+    std::string stylesUri = XlsxWorkbookArchiveHelpers::FindPackageRelationshipTargetByType(
+        workbookPackageRels,
+        XlsxWorkbookSerializerCommon::StylesRelationshipType);
+    if (stylesUri.empty())
+    {
+        stylesUri = "/xl/styles.xml";
+    }
+
+    return LoadStylesheetFromUri(archive, stylesUri);
 }
 
 // ---------------------------------------------------------------------------

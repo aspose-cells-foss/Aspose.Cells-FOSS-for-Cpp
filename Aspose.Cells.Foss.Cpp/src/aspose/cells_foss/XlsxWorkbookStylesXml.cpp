@@ -3,6 +3,7 @@
 #include "aspose/cells_foss/XlsxWorkbookArchiveHelpers.h"
 #include "aspose/cells_foss/XlsxWorkbookSerializerCommon.h"
 #include "aspose/cells_foss/XlsxWorkbookStylesValueHelpers.h"
+#include "aspose/cells_foss/core/InvariantNumber.h"
 
 #include <charconv>
 #include <cstdio>
@@ -86,9 +87,7 @@ std::string ToLowerAscii(std::string_view sv)
 
 std::string FormatDoubleInvariant(double value)
 {
-    char buf[64];
-    std::snprintf(buf, sizeof(buf), "%.4g", value);
-    return std::string(buf);
+    return Core::InvariantNumber::FormatDoubleFixedTrimmed(value, 4);
 }
 
 // ---------------------------------------------------------------------------
@@ -369,10 +368,11 @@ std::vector<XmlElement> XlsxWorkbookStylesXml::BuildDifferentialFormatElements(
         if (style.GetPattern() != Core::FillPatternKind::None ||
             !XlsxWorkbookStylesValueHelpers::IsEmptyColor(style.GetForegroundColor()) ||
             !XlsxWorkbookStylesValueHelpers::IsEmptyColor(style.GetBackgroundColor())) {
+            // Differential formats store the visible solid fill color in bgColor, reversed from regular cell fills.
             FillValue fv;
             fv.SetPattern(style.GetPattern());
-            fv.SetForegroundColor(style.GetForegroundColor());
-            fv.SetBackgroundColor(style.GetBackgroundColor());
+            fv.SetForegroundColor(style.GetBackgroundColor());
+            fv.SetBackgroundColor(style.GetForegroundColor());
             element.AddChild(BuildFillElement(fv));
         }
         if (!XlsxWorkbookStylesValueHelpers::BordersEqual(
@@ -476,8 +476,9 @@ Core::StyleValue XlsxWorkbookStylesXml::ReadDifferentialStyleValue(const XmlElem
     if (!fill.IsNull()) {
         const auto fillValue = ReadFillValue(fill);
         style.SetPattern(fillValue.GetPattern());
-        style.SetForegroundColor(fillValue.GetForegroundColor());
-        style.SetBackgroundColor(fillValue.GetBackgroundColor());
+        // Differential formats store the visible solid fill color in bgColor, reversed from regular cell fills.
+        style.SetForegroundColor(fillValue.GetBackgroundColor());
+        style.SetBackgroundColor(fillValue.GetForegroundColor());
     }
 
     const auto border = dxf.GetElement(MainNs + "border");
@@ -560,9 +561,51 @@ Core::FontValue XlsxWorkbookStylesXml::ReadFontValue(const XmlElement& font)
 
     fv.SetBold(!font.GetElement(MainNs + "b").IsNull());
     fv.SetItalic(!font.GetElement(MainNs + "i").IsNull());
-    fv.SetUnderline(!font.GetElement(MainNs + "u").IsNull());
+
+    const auto uElem = font.GetElement(MainNs + "u");
+    if (uElem.IsNull()) {
+        fv.SetUnderline(FontUnderlineType::None);
+    } else {
+        const auto uValAttr = uElem.GetAttribute("val");
+        if (uValAttr.IsNull() || uValAttr.GetValue().empty()) {
+            fv.SetUnderline(FontUnderlineType::Single);
+        } else {
+            const auto& uVal = uValAttr.GetValue();
+            if (uVal == "none") {
+                fv.SetUnderline(FontUnderlineType::None);
+            } else if (uVal == "single") {
+                fv.SetUnderline(FontUnderlineType::Single);
+            } else if (uVal == "double") {
+                fv.SetUnderline(FontUnderlineType::Double);
+            } else if (uVal == "singleAccounting") {
+                fv.SetUnderline(FontUnderlineType::Accounting);
+            } else if (uVal == "doubleAccounting") {
+                fv.SetUnderline(FontUnderlineType::DoubleAccounting);
+            } else {
+                fv.SetUnderline(FontUnderlineType::Single);
+            }
+        }
+    }
+
     fv.SetStrikeThrough(!font.GetElement(MainNs + "strike").IsNull());
     fv.SetColor(ReadColorValue(font.GetElement(MainNs + "color")));
+
+    const auto familyElem = font.GetElement(MainNs + "family");
+    if (!familyElem.IsNull()) {
+        fv.SetFamily(XlsxWorkbookArchiveHelpers::ParseIntAttribute(familyElem.GetAttribute("val")));
+    }
+
+    const auto schemeElem = font.GetElement(MainNs + "scheme");
+    if (!schemeElem.IsNull()) {
+        const auto schemeAttr = schemeElem.GetAttribute("val");
+        if (!schemeAttr.IsNull()) {
+            if (schemeAttr.GetValue() == "major") {
+                fv.SetScheme(Core::FontSchemeType::Major);
+            } else if (schemeAttr.GetValue() == "minor") {
+                fv.SetScheme(Core::FontSchemeType::Minor);
+            }
+        }
+    }
 
     return fv;
 }
@@ -644,8 +687,22 @@ XmlElement XlsxWorkbookStylesXml::BuildFontElement(const Core::FontValue& font)
     if (font.GetStrikeThrough()) {
         element.AddChild(MakeElem(MainNs + "strike"));
     }
-    if (font.GetUnderline()) {
-        element.AddChild(MakeElem(MainNs + "u"));
+    if (font.GetUnderline() != FontUnderlineType::None) {
+        switch (font.GetUnderline()) {
+        case FontUnderlineType::Double:
+            element.AddChild(MakeElem(MainNs + "u", "val", "double"));
+            break;
+        case FontUnderlineType::Accounting:
+            element.AddChild(MakeElem(MainNs + "u", "val", "singleAccounting"));
+            break;
+        case FontUnderlineType::DoubleAccounting:
+            element.AddChild(MakeElem(MainNs + "u", "val", "doubleAccounting"));
+            break;
+        case FontUnderlineType::Single:
+        default:
+            element.AddChild(MakeElem(MainNs + "u"));
+            break;
+        }
     }
 
     element.AddChild(MakeElem(MainNs + "sz", "val", FormatDoubleInvariant(font.GetSize())));
@@ -656,6 +713,16 @@ XmlElement XlsxWorkbookStylesXml::BuildFontElement(const Core::FontValue& font)
     }
 
     element.AddChild(MakeElem(MainNs + "name", "val", font.GetName()));
+
+    if (font.GetFamily().has_value()) {
+        element.AddChild(MakeElem(MainNs + "family", "val", std::to_string(*font.GetFamily())));
+    }
+
+    if (font.GetScheme() != Core::FontSchemeType::None) {
+        element.AddChild(MakeElem(
+            MainNs + "scheme", "val",
+            font.GetScheme() == Core::FontSchemeType::Major ? "major" : "minor"));
+    }
 
     return element;
 }
@@ -790,6 +857,9 @@ XmlElement XlsxWorkbookStylesXml::BuildCellFormatElement(const CellFormatValue& 
     if (cellFormat.GetBorderId() != 0) {
         AddAttrInt(element, "applyBorder", 1);
     }
+    if (cellFormat.GetQuotePrefix()) {
+        AddAttrInt(element, "quotePrefix", 1);
+    }
 
     auto alignmentEl = BuildAlignmentElement(cellFormat.GetAlignment());
     if (!alignmentEl.IsNull()) {
@@ -832,6 +902,31 @@ Core::ColorValue XlsxWorkbookStylesXml::ReadColorValue(const XmlElement& colorEl
     if (colorElement.IsNull()) {
         return Core::ColorValue();
     }
+
+    const auto themeAttr = colorElement.GetAttribute("theme");
+    if (!themeAttr.IsNull() && !themeAttr.GetValue().empty()) {
+        int themeIndex = 0;
+        if (Core::InvariantNumber::TryParseInt(themeAttr.GetValue(), themeIndex)) {
+            std::optional<double> tint;
+            const auto tintAttr = colorElement.GetAttribute("tint");
+            if (!tintAttr.IsNull() && !tintAttr.GetValue().empty()) {
+                double tintVal = 0.0;
+                if (Core::InvariantNumber::TryParseDouble(tintAttr.GetValue(), tintVal)) {
+                    tint = tintVal;
+                }
+            }
+            return Core::ColorValue::FromTheme(themeIndex, tint);
+        }
+    }
+
+    const auto indexedAttr = colorElement.GetAttribute("indexed");
+    if (!indexedAttr.IsNull() && !indexedAttr.GetValue().empty()) {
+        int indexedVal = 0;
+        if (Core::InvariantNumber::TryParseInt(indexedAttr.GetValue(), indexedVal)) {
+            return Core::ColorValue::FromIndexed(indexedVal);
+        }
+    }
+
     const auto rgbAttr = colorElement.GetAttribute("rgb");
     if (rgbAttr.IsNull()) {
         return Core::ColorValue();
@@ -881,6 +976,19 @@ XmlElement XlsxWorkbookStylesXml::BuildColorElement(const std::string& elementNa
 {
     if (XlsxWorkbookStylesValueHelpers::IsEmptyColor(color)) {
         return XmlElement();
+    }
+    if (color.GetThemeIndex().has_value()) {
+        auto el = MakeElem(MainNs + elementName, "theme",
+                           std::to_string(*color.GetThemeIndex()));
+        if (color.GetTint().has_value()) {
+            AddAttr(el, "tint",
+                    Core::InvariantNumber::FormatDoubleRoundTrip(*color.GetTint()));
+        }
+        return el;
+    }
+    if (color.GetIndexed().has_value()) {
+        return MakeElem(MainNs + elementName, "indexed",
+                        std::to_string(*color.GetIndexed()));
     }
     return MakeElem(MainNs + elementName, "rgb",
                     XlsxWorkbookStylesValueHelpers::ToArgbHex(color));

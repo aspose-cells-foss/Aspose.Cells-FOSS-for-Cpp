@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -19,7 +20,8 @@ public:
     /// Initializes a new instance of the HyperlinkCollection class.
     /// </summary>
     /// <param name="hyperlinks">The underlying hyperlink models.</param>
-    explicit HyperlinkCollection(std::vector<Core::HyperlinkModel>& hyperlinks);
+    explicit HyperlinkCollection(
+        std::vector<std::shared_ptr<Core::HyperlinkModel>>& hyperlinks);
 
     /// <summary>
     /// Gets the number of hyperlinks in the worksheet.
@@ -27,11 +29,22 @@ public:
     int GetCount() const noexcept;
 
     /// <summary>
+    /// Gets or sets the capacity of the underlying hyperlink storage.
+    /// </summary>
+    int GetCapacity() const noexcept;
+    void SetCapacity(int value);
+
+    /// <summary>
     /// Gets the hyperlink at the specified zero-based index.
     /// </summary>
     /// <param name="index">The zero-based index.</param>
     /// <returns>The hyperlink at the given index.</returns>
     Hyperlink operator[](int index);
+
+    /// <summary>
+    /// Replaces the hyperlink at the specified zero-based index.
+    /// </summary>
+    void Set(int index, const Hyperlink& value);
 
     /// <summary>
     /// Adds a hyperlink anchored at a cell or rectangular range specified by zero-based coordinates.
@@ -73,8 +86,13 @@ public:
     /// <param name="index">The zero-based index of the hyperlink to remove.</param>
     void RemoveAt(int index);
 
+    /// <summary>
+    /// Removes all hyperlinks from the worksheet.
+    /// </summary>
+    void Clear() noexcept;
+
 private:
-    std::vector<Core::HyperlinkModel>& _hyperlinks;
+    std::vector<std::shared_ptr<Core::HyperlinkModel>>& _hyperlinks;
 
     int AddInternal(std::string_view cellName, int totalRows, int totalColumns,
                     std::string_view address, std::optional<int> firstRowOverride,

@@ -76,6 +76,12 @@ public:
     void SetNumberFormat(const NumberFormatValue& value) { _numberFormat = value; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether quote prefix is enabled.
+    /// </summary>
+    bool GetQuotePrefix() const noexcept { return _quotePrefix; }
+    void SetQuotePrefix(bool value) noexcept { _quotePrefix = value; }
+
+    /// <summary>
     /// Creates a copy of the current instance.
     /// </summary>
     /// <returns>The style value.</returns>
@@ -90,6 +96,7 @@ private:
     AlignmentValue _alignment;
     ProtectionValue _protection;
     NumberFormatValue _numberFormat;
+    bool _quotePrefix = false;
 };
 
 }}}  // namespace Aspose::Cells_FOSS::Core

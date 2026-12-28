@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -21,9 +22,9 @@ public:
     /// Initializes a new instance of the Validation class.
     /// </summary>
     /// <param name="owner">The owner collection of validation models.</param>
-    /// <param name="model">The validation model.</param>
-    Validation(std::vector<Core::ValidationModel>& owner,
-               Core::ValidationModel& model);
+    /// <param name="model">The validation model handle.</param>
+    Validation(std::vector<std::shared_ptr<Core::ValidationModel>>& owner,
+               std::shared_ptr<Core::ValidationModel> model);
 
     /// <summary>
     /// Gets the areas.
@@ -124,8 +125,8 @@ private:
     static std::string NormalizeFormula(const std::string& value);
     static std::string NormalizeText(const std::string& value);
 
-    std::vector<Core::ValidationModel>& _owner;
-    Core::ValidationModel& _model;
+    std::vector<std::shared_ptr<Core::ValidationModel>>* _owner;
+    std::shared_ptr<Core::ValidationModel> _model;
 };
 
 }}  // namespace Aspose::Cells_FOSS

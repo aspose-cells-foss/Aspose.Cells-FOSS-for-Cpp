@@ -41,9 +41,11 @@ public:
         const LoadOptions& options,
         std::string_view sheetName);
 
-private:
+    /// Returns hyperlinks sorted deterministically by (row, col, totalRows, totalCols).
     static std::vector<Core::HyperlinkModel> GetOrderedHyperlinks(
-        const std::vector<Core::HyperlinkModel>& hyperlinks);
+        const std::vector<std::shared_ptr<Core::HyperlinkModel>>& hyperlinks);
+
+private:
 
     static int CompareHyperlinks(const Core::HyperlinkModel& left,
                                  const Core::HyperlinkModel& right);
@@ -58,7 +60,7 @@ private:
                                            Core::HyperlinkModel& hyperlink);
 
     static bool ContainsOverlappingHyperlink(
-        const std::vector<Core::HyperlinkModel>& hyperlinks,
+        const std::vector<std::shared_ptr<Core::HyperlinkModel>>& hyperlinks,
         const Core::HyperlinkModel& candidate);
 
     static bool HyperlinksOverlap(const Core::HyperlinkModel& left,

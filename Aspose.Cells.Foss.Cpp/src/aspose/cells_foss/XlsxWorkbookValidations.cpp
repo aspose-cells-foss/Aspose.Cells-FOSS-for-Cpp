@@ -238,7 +238,8 @@ void XlsxWorkbookValidations::LoadValidations(
         validation.SetFormula2(
             NormalizeFormulaText(formula2Element.GetValue()));
 
-        worksheetModel.GetValidations().push_back(std::move(validation));
+        worksheetModel.GetValidations().push_back(
+            std::make_shared<ValidationModel>(std::move(validation)));
     }
 }
 
@@ -247,7 +248,7 @@ void XlsxWorkbookValidations::LoadValidations(
 // ---------------------------------------------------------------------------
 
 bool XlsxWorkbookValidations::TryLoadAreas(
-    const std::vector<ValidationModel>& existingValidations,
+    const std::vector<std::shared_ptr<ValidationModel>>& existingValidations,
     ValidationModel& candidate,
     std::string_view sqref,
     LoadDiagnostics& diagnostics,
@@ -343,13 +344,13 @@ bool XlsxWorkbookValidations::TryLoadAreas(
 // ---------------------------------------------------------------------------
 
 bool XlsxWorkbookValidations::ConflictsWithExisting(
-    const std::vector<ValidationModel>& existingValidations,
+    const std::vector<std::shared_ptr<ValidationModel>>& existingValidations,
     const ValidationModel& candidate,
     const CellArea& area)
 {
     for (std::size_t validationIndex = 0;
          validationIndex < existingValidations.size(); ++validationIndex) {
-        const auto& validation = existingValidations[validationIndex];
+        const auto& validation = *existingValidations[validationIndex];
         const auto& areas = validation.GetAreas();
         for (std::size_t areaIndex = 0; areaIndex < areas.size();
              ++areaIndex) {
@@ -376,12 +377,12 @@ bool XlsxWorkbookValidations::ConflictsWithExisting(
 // ---------------------------------------------------------------------------
 
 std::vector<ValidationModel> XlsxWorkbookValidations::GetOrderedValidations(
-    const std::vector<ValidationModel>& validations)
+    const std::vector<std::shared_ptr<ValidationModel>>& validations)
 {
     std::vector<ValidationModel> ordered;
     ordered.reserve(validations.size());
     for (std::size_t index = 0; index < validations.size(); ++index) {
-        const auto& validation = validations[index];
+        const auto& validation = *validations[index];
         if (validation.GetAreas().empty()) {
             continue;
         }

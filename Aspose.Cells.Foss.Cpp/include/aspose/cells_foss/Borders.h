@@ -19,6 +19,7 @@ public:
     /// Gets the left border.
     /// </summary>
     const Border& GetLeft() const noexcept { return _left; }
+    Border& GetLeft() noexcept { return _left; }
 
     /// <summary>
     /// Sets the left border.
@@ -29,6 +30,7 @@ public:
     /// Gets the right border.
     /// </summary>
     const Border& GetRight() const noexcept { return _right; }
+    Border& GetRight() noexcept { return _right; }
 
     /// <summary>
     /// Sets the right border.
@@ -39,6 +41,7 @@ public:
     /// Gets the top border.
     /// </summary>
     const Border& GetTop() const noexcept { return _top; }
+    Border& GetTop() noexcept { return _top; }
 
     /// <summary>
     /// Sets the top border.
@@ -49,6 +52,7 @@ public:
     /// Gets the bottom border.
     /// </summary>
     const Border& GetBottom() const noexcept { return _bottom; }
+    Border& GetBottom() noexcept { return _bottom; }
 
     /// <summary>
     /// Sets the bottom border.
@@ -59,6 +63,7 @@ public:
     /// Gets the diagonal border.
     /// </summary>
     const Border& GetDiagonal() const noexcept { return _diagonal; }
+    Border& GetDiagonal() noexcept { return _diagonal; }
 
     /// <summary>
     /// Sets the diagonal border.
@@ -86,10 +91,30 @@ public:
     void SetDiagonalDown(bool value) noexcept { _diagonalDown = value; }
 
     /// <summary>
+    /// Checks whether this borders instance equals another.
+    /// </summary>
+    bool Equals(const Borders& other) const noexcept;
+
+    /// <summary>
+    /// Returns a hash code for this borders instance.
+    /// </summary>
+    int GetHashCode() const noexcept;
+
+    /// <summary>
     /// Creates a copy of the current instance.
     /// </summary>
     /// <returns>The borders.</returns>
     Borders Clone() const;
+
+    friend bool operator==(const Borders& lhs, const Borders& rhs) noexcept
+    {
+        return lhs.Equals(rhs);
+    }
+
+    friend bool operator!=(const Borders& lhs, const Borders& rhs) noexcept
+    {
+        return !lhs.Equals(rhs);
+    }
 
 private:
     Border _left;

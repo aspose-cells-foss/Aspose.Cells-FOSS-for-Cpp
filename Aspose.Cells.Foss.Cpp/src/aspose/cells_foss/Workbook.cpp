@@ -240,7 +240,7 @@ void Workbook::EnsureUniqueSheetName(
 {
     const auto& worksheets = _impl->model.GetWorksheets();
     for (std::size_t index = 0; index < worksheets.size(); ++index) {
-        const auto& existing = worksheets[index];
+        const auto& existing = *worksheets[index];
 
         // Skip the current sheet being renamed.
         if (currentSheet.has_value() &&
@@ -338,32 +338,14 @@ void Workbook::LoadFromStream(const std::vector<std::uint8_t>& stream,
         Core::WorkbookModel loadedModel =
             XlsxWorkbookSerializer::Load(stream, options, _impl->loadDiagnostics);
 
-        // Keep the Workbook facade and child facade instances stable after
-        // load by copying the loaded state into the existing model graph.
-        auto& ws = _impl->model.GetWorksheets();
-        ws.clear();
-        const auto& loadedWs = loadedModel.GetWorksheets();
-        ws.insert(ws.end(), loadedWs.begin(), loadedWs.end());
-
-        _impl->model.GetSettings().SetDateSystem(
-            loadedModel.GetSettings().GetDateSystem());
-        _impl->model.GetSettings().SetDisplayCulture(
-            loadedModel.GetSettings().GetDisplayCulture());
-
-        _impl->model.GetProperties().CopyFrom(loadedModel.GetProperties());
-        _impl->model.GetDocumentProperties().CopyFrom(
-            loadedModel.GetDocumentProperties());
-
-        _impl->model.SetDefaultStyle(loadedModel.GetDefaultStyle());
-        _impl->model.SetActiveSheetIndex(loadedModel.GetActiveSheetIndex());
-
-        auto& dn = _impl->model.GetDefinedNames();
-        dn.clear();
-        const auto& loadedDn = loadedModel.GetDefinedNames();
-        dn.insert(dn.end(), loadedDn.begin(), loadedDn.end());
+        // Move the entire loaded model into _impl->model in-place so all
+        // WorkbookModel fields (including RawThemeXml, ExternalLinks, etc.)
+        // are preserved while keeping _impl->model and its value sub-object
+        // addresses stable for child facades.
+        _impl->model = std::move(loadedModel);
 
         // Rebuild WorksheetCollection wrappers so they reference the
-        // newly-inserted WorksheetModel objects instead of the destroyed ones.
+        // newly-loaded WorksheetModel objects.
         _impl->worksheets = std::make_unique<WorksheetCollection>(*this, _impl->model);
     } catch (const CellsException&) {
         throw;

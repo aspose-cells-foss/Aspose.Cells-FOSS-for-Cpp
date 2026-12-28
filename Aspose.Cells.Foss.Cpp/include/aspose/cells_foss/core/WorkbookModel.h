@@ -1,11 +1,14 @@
 #pragma once
 
-#include <deque>
+#include <memory>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "aspose/cells_foss/core/DefinedNameModel.h"
 #include "aspose/cells_foss/core/DiagnosticBag.h"
 #include "aspose/cells_foss/core/DocumentPropertiesModel.h"
+#include "aspose/cells_foss/core/ExternalLinkModel.h"
 #include "aspose/cells_foss/core/SharedStringRepository.h"
 #include "aspose/cells_foss/core/StyleRepository.h"
 #include "aspose/cells_foss/core/StyleValue.h"
@@ -13,10 +16,9 @@
 #include "aspose/cells_foss/core/WorkbookSettingsModel.h"
 #include "aspose/cells_foss/core/WorksheetModel.h"
 
-// NOTE: std::deque<WorksheetModel> is used instead of std::vector so that
-// emplace_back / push_back never invalidates references or pointers to
-// existing elements.  Worksheet and HyperlinkCollection store references
-// into this container and must survive worksheet collection mutations.
+// NOTE: std::vector<std::shared_ptr<WorksheetModel>> is used so that
+// Add and RemoveAt never invalidate references or pointers to surviving
+// WorksheetModel instances held by Worksheet facades and Cell handles.
 
 namespace Aspose {
 namespace Cells_FOSS {
@@ -35,8 +37,8 @@ public:
     /// <summary>
     /// Gets the worksheets.
     /// </summary>
-    const std::deque<WorksheetModel>& GetWorksheets() const noexcept { return _worksheets; }
-    std::deque<WorksheetModel>& GetWorksheets() noexcept { return _worksheets; }
+    const std::vector<std::shared_ptr<WorksheetModel>>& GetWorksheets() const noexcept { return _worksheets; }
+    std::vector<std::shared_ptr<WorksheetModel>>& GetWorksheets() noexcept { return _worksheets; }
 
     /// <summary>
     /// Gets the settings.
@@ -92,8 +94,22 @@ public:
     const std::vector<DefinedNameModel>& GetDefinedNames() const noexcept { return _definedNames; }
     std::vector<DefinedNameModel>& GetDefinedNames() noexcept { return _definedNames; }
 
+    /// <summary>
+    /// Gets or sets the raw XML content of xl/theme/theme1.xml, preserved verbatim on round-trip.
+    /// Empty if the workbook has no theme part.
+    /// </summary>
+    const std::string& GetRawThemeXml() const noexcept { return _rawThemeXml; }
+    void SetRawThemeXml(std::string value) { _rawThemeXml = std::move(value); }
+
+    /// <summary>
+    /// Gets the list of external link parts, preserved verbatim on round-trip.
+    /// Order matches the order of externalReference elements in workbook.xml.
+    /// </summary>
+    const std::vector<ExternalLinkModel>& GetExternalLinks() const noexcept { return _externalLinks; }
+    std::vector<ExternalLinkModel>& GetExternalLinks() noexcept { return _externalLinks; }
+
 private:
-    std::deque<WorksheetModel> _worksheets;
+    std::vector<std::shared_ptr<WorksheetModel>> _worksheets;
     WorkbookSettingsModel _settings;
     WorkbookPropertiesModel _properties;
     DocumentPropertiesModel _documentProperties;
@@ -103,6 +119,8 @@ private:
     StyleValue _defaultStyle;
     int _activeSheetIndex = 0;
     std::vector<DefinedNameModel> _definedNames;
+    std::string _rawThemeXml;
+    std::vector<ExternalLinkModel> _externalLinks;
 };
 
 }}}  // namespace Aspose::Cells_FOSS::Core

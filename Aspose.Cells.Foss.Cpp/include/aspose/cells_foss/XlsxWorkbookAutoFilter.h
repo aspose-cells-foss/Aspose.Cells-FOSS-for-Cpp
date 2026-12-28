@@ -4,6 +4,7 @@
 #include "aspose/cells_foss/LoadDiagnostics.h"
 #include "aspose/cells_foss/LoadOptions.h"
 #include "aspose/cells_foss/StylesheetLoadContext.h"
+#include "aspose/cells_foss/StylesheetSaveContext.h"
 #include "aspose/cells_foss/core/WorksheetModel.h"
 
 #include <optional>
@@ -25,6 +26,11 @@ public:
         Core::WorksheetModel& worksheet,
         int differentialFormatCount);
 
+    /// Builds the autoFilter XML element using StylesheetSaveContext to remap dxfId references.
+    static XmlElement BuildAutoFilterElement(
+        Core::WorksheetModel& worksheet,
+        const StylesheetSaveContext& stylesheet);
+
     /// Loads auto-filter data from the worksheet XML root into the model.
     static void LoadAutoFilter(
         Core::WorksheetModel& worksheetModel,
@@ -37,7 +43,8 @@ public:
 private:
     static XmlElement BuildFilterColumnElement(
         const Core::FilterColumnModel& model,
-        int differentialFormatCount);
+        int differentialFormatCount,
+        const StylesheetSaveContext* stylesheet = nullptr);
 
     static XmlElement BuildFiltersElement(const std::vector<std::string>& filters);
 
@@ -45,7 +52,8 @@ private:
 
     static XmlElement BuildColorFilterElement(
         const Core::AutoFilterColorFilterModel& model,
-        int differentialFormatCount);
+        int differentialFormatCount,
+        const StylesheetSaveContext* stylesheet = nullptr);
 
     static XmlElement BuildDynamicFilterElement(const Core::AutoFilterDynamicFilterModel& model);
 
@@ -53,7 +61,8 @@ private:
 
     static XmlElement BuildSortStateElement(
         const Core::AutoFilterSortStateModel& model,
-        int differentialFormatCount);
+        int differentialFormatCount,
+        const StylesheetSaveContext* stylesheet = nullptr);
 
     static std::vector<Core::FilterColumnModel> GetOrderedFilterColumns(
         const std::vector<Core::FilterColumnModel>& columns);

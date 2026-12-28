@@ -3,14 +3,18 @@
 #include "aspose/cells_foss/CellValue.h"
 #include "aspose/cells_foss/CellValueType.h"
 #include "aspose/cells_foss/DateTime.h"
+#include "aspose/cells_foss/StyleFlag.h"
 #include "aspose/cells_foss/core/CellAddress.h"
 #include "aspose/cells_foss/core/CellRecord.h"
 #include "aspose/cells_foss/core/CellValueKind.h"
 
+#include <cstdint>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 
 namespace Aspose {
 namespace Cells_FOSS {
@@ -72,6 +76,14 @@ public:
     void PutValue(std::string_view value);
 
     /// <summary>
+    /// Puts a string value into the cell and optionally converts it to a typed value.
+    /// </summary>
+    void PutValue(std::string_view value, bool isConverted);
+    void PutValue(std::string_view value, bool isConverted, bool setStyle);
+    void PutValue(const char* value, bool isConverted);
+    void PutValue(const char* value, bool isConverted, bool setStyle);
+
+    /// <summary>
     /// Sets the cell value to an integer.
     /// </summary>
     void PutValue(int value);
@@ -92,14 +104,61 @@ public:
     void PutValue(const DateTime& value);
 
     /// <summary>
+    /// Sets the cell value from other C++ integer types (int64_t, size_t, long, etc.).
+    /// </summary>
+    template <typename T,
+              typename std::enable_if<
+                  std::is_integral<T>::value &&
+                  !std::is_same<typename std::remove_cv<T>::type, bool>::value &&
+                  !std::is_same<typename std::remove_cv<T>::type, char>::value &&
+                  !std::is_same<typename std::remove_cv<T>::type, wchar_t>::value &&
+                  !std::is_same<typename std::remove_cv<T>::type, char16_t>::value &&
+                  !std::is_same<typename std::remove_cv<T>::type, char32_t>::value &&
+                  !std::is_same<typename std::remove_cv<T>::type, int>::value,
+                  int>::type = 0>
+    void PutValue(T value)
+    {
+        if constexpr (std::is_signed<T>::value) {
+            const auto wide = static_cast<std::int64_t>(value);
+            if (wide >= static_cast<std::int64_t>((std::numeric_limits<int>::min)()) &&
+                wide <= static_cast<std::int64_t>((std::numeric_limits<int>::max)())) {
+                PutValue(static_cast<int>(wide));
+                return;
+            }
+        } else {
+            const auto wide = static_cast<std::uint64_t>(value);
+            if (wide <= static_cast<std::uint64_t>((std::numeric_limits<int>::max)())) {
+                PutValue(static_cast<int>(wide));
+                return;
+            }
+        }
+        PutValue(static_cast<double>(value));
+    }
+
+    /// <summary>
     /// Gets a detached copy of the cell style.
     /// </summary>
     Style GetStyle() const;
 
     /// <summary>
+    /// Gets a detached copy of the cell style (Aspose-compatible overload).
+    /// </summary>
+    Style GetStyle(bool checkBorders) const;
+
+    /// <summary>
     /// Replaces the cell style with the supplied style object.
     /// </summary>
     void SetStyle(const Style& style);
+
+    /// <summary>
+    /// Applies the cell style with Aspose-compatible overload shape.
+    /// </summary>
+    void SetStyle(const Style& style, bool explicitFlag);
+
+    /// <summary>
+    /// Applies selected style properties according to the supplied StyleFlag.
+    /// </summary>
+    void SetStyle(const Style& style, const StyleFlag& flag);
 
 private:
     Worksheet& _worksheet;

@@ -10,7 +10,7 @@ namespace Aspose {
 namespace Cells_FOSS {
 
 ConditionalFormattingCollection::ConditionalFormattingCollection(
-    std::vector<Core::ConditionalFormattingModel>& collections)
+    std::vector<std::shared_ptr<Core::ConditionalFormattingModel>>& collections)
     : _collections(collections)
 {
 }
@@ -33,7 +33,7 @@ FormatConditionCollection ConditionalFormattingCollection::operator[](int index)
 
 int ConditionalFormattingCollection::Add()
 {
-    _collections.emplace_back();
+    _collections.push_back(std::make_shared<Core::ConditionalFormattingModel>());
     return static_cast<int>(_collections.size()) - 1;
 }
 
@@ -60,16 +60,16 @@ void ConditionalFormattingCollection::RemoveArea(int startRow, int startColumn,
 }
 
 int ConditionalFormattingCollection::GetNextPriority(
-    const std::vector<Core::ConditionalFormattingModel>& collections)
+    const std::vector<std::shared_ptr<Core::ConditionalFormattingModel>>& collections)
 {
     int maxPriority = 0;
     for (std::size_t collectionIndex = 0; collectionIndex < collections.size(); ++collectionIndex)
     {
-        const auto& collection = collections[collectionIndex];
+        const auto& collection = *collections[collectionIndex];
         const auto& conditions = collection.GetConditions();
         for (std::size_t conditionIndex = 0; conditionIndex < conditions.size(); ++conditionIndex)
         {
-            maxPriority = (std::max)(maxPriority, conditions[conditionIndex].GetPriority());
+            maxPriority = (std::max)(maxPriority, conditions[conditionIndex]->GetPriority());
         }
     }
     return maxPriority + 1;

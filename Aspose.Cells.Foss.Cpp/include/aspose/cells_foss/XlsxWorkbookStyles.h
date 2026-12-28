@@ -4,6 +4,7 @@
 #include "aspose/cells_foss/LoadOptions.h"
 #include "aspose/cells_foss/StylesheetLoadContext.h"
 #include "aspose/cells_foss/StylesheetSaveContext.h"
+#include "aspose/cells_foss/XlsxWorkbookArchiveHelpers.h"
 #include "aspose/cells_foss/ZipArchive.h"
 #include "aspose/cells_foss/core/CellRecord.h"
 #include "aspose/cells_foss/core/StyleValue.h"
@@ -11,6 +12,7 @@
 
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace Aspose {
 namespace Cells_FOSS {
@@ -47,6 +49,15 @@ public:
     static StylesheetLoadContext LoadStylesheet(
         const ZipArchive& archive,
         const std::unordered_map<std::string, std::string>& workbookRelationships,
+        const LoadOptions& options,
+        LoadDiagnostics& diagnostics);
+
+    /// <summary>
+    /// Loads the stylesheet using rich package relationships (inspecting @Type).
+    /// </summary>
+    static StylesheetLoadContext LoadStylesheet(
+        const ZipArchive& archive,
+        const std::vector<PackageRelationship>& workbookPackageRels,
         const LoadOptions& options,
         LoadDiagnostics& diagnostics);
 

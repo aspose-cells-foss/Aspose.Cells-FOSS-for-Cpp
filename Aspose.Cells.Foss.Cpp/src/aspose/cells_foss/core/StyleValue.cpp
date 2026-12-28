@@ -20,6 +20,7 @@ StyleValue StyleValue::Clone() const
     copy._alignment = _alignment.Clone();
     copy._protection = _protection.Clone();
     copy._numberFormat = _numberFormat.Clone();
+    copy._quotePrefix = _quotePrefix;
     return copy;
 }
 

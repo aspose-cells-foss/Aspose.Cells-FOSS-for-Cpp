@@ -3,6 +3,7 @@
 #include "aspose/cells_foss/InvalidFileFormatException.h"
 #include "aspose/cells_foss/XlsxWorkbookArchiveHelpers.h"
 #include "aspose/cells_foss/XlsxWorkbookSerializerCommon.h"
+#include "aspose/cells_foss/core/InvariantNumber.h"
 
 #include <algorithm>
 #include <cctype>
@@ -38,13 +39,7 @@ std::string XlsxWorkbookAutoFilter::IntToString(int value)
 
 std::string XlsxWorkbookAutoFilter::DoubleToString(double value)
 {
-    char buf[64];
-    const auto result = std::to_chars(buf, buf + sizeof(buf) - 1, value);
-    if (result.ec == std::errc()) {
-        return std::string(buf, result.ptr);
-    }
-    std::snprintf(buf, sizeof(buf), "%.17g", value);
-    return std::string(buf);
+    return Core::InvariantNumber::FormatDoubleRoundTrip(value);
 }
 
 // ---------------------------------------------------------------------------
@@ -72,13 +67,49 @@ XmlElement XlsxWorkbookAutoFilter::BuildAutoFilterElement(
             continue;
         }
 
-        auto filterColumnElement = BuildFilterColumnElement(filterColumn, differentialFormatCount);
+        auto filterColumnElement = BuildFilterColumnElement(filterColumn, differentialFormatCount, nullptr);
         if (!filterColumnElement.IsNull()) {
             element.AddChild(std::move(filterColumnElement));
         }
     }
 
-    auto sortState = BuildSortStateElement(autoFilter.GetSortState(), differentialFormatCount);
+    auto sortState = BuildSortStateElement(autoFilter.GetSortState(), differentialFormatCount, nullptr);
+    if (!sortState.IsNull()) {
+        element.AddChild(std::move(sortState));
+    }
+
+    return element;
+}
+
+XmlElement XlsxWorkbookAutoFilter::BuildAutoFilterElement(
+    WorksheetModel& worksheet,
+    const StylesheetSaveContext& stylesheet)
+{
+    const auto& autoFilter = worksheet.GetAutoFilter();
+    if (!autoFilter.HasStoredState() || autoFilter.GetRange().empty()) {
+        return XmlElement();
+    }
+
+    const int differentialFormatCount = stylesheet.GetDifferentialFormatCount();
+    auto element = XmlElement::MakeElement(
+        MainNs + "autoFilter",
+        std::vector<std::pair<std::string, std::string>>{{"ref", autoFilter.GetRange()}},
+        std::vector<XmlElement>{});
+
+    auto orderedColumns = GetOrderedFilterColumns(autoFilter.GetFilterColumns());
+    for (std::size_t index = 0; index < orderedColumns.size(); ++index) {
+        auto& filterColumn = orderedColumns[index];
+        if (!filterColumn.HasStoredState()) {
+            continue;
+        }
+
+        auto filterColumnElement = BuildFilterColumnElement(filterColumn, differentialFormatCount, &stylesheet);
+        if (!filterColumnElement.IsNull()) {
+            element.AddChild(std::move(filterColumnElement));
+        }
+    }
+
+    auto sortState = BuildSortStateElement(autoFilter.GetSortState(), differentialFormatCount, &stylesheet);
     if (!sortState.IsNull()) {
         element.AddChild(std::move(sortState));
     }
@@ -171,11 +202,12 @@ void XlsxWorkbookAutoFilter::LoadAutoFilter(
 
 XmlElement XlsxWorkbookAutoFilter::BuildFilterColumnElement(
     const FilterColumnModel& model,
-    int differentialFormatCount)
+    int differentialFormatCount,
+    const StylesheetSaveContext* stylesheet)
 {
     auto customFilters = BuildCustomFiltersElement(model);
     auto filters = BuildFiltersElement(model.GetFilters());
-    auto colorFilter = BuildColorFilterElement(model.GetColorFilter(), differentialFormatCount);
+    auto colorFilter = BuildColorFilterElement(model.GetColorFilter(), differentialFormatCount, stylesheet);
     auto dynamicFilter = BuildDynamicFilterElement(model.GetDynamicFilter());
     auto top10 = BuildTop10Element(model.GetTop10());
 
@@ -280,14 +312,26 @@ XmlElement XlsxWorkbookAutoFilter::BuildCustomFiltersElement(const FilterColumnM
 
 XmlElement XlsxWorkbookAutoFilter::BuildColorFilterElement(
     const AutoFilterColorFilterModel& model,
-    int differentialFormatCount)
+    int differentialFormatCount,
+    const StylesheetSaveContext* stylesheet)
 {
-    if (!model.GetEnabled() || !HasValidDifferentialStyleId(model.GetDifferentialStyleId(), differentialFormatCount)) {
+    if (!model.GetEnabled()) {
+        return XmlElement();
+    }
+
+    std::optional<int> resolvedDxfId;
+    if (stylesheet != nullptr && model.GetDifferentialStyle().has_value()) {
+        resolvedDxfId = stylesheet->GetDifferentialStyleIndex(*model.GetDifferentialStyle());
+    }
+    if (!resolvedDxfId.has_value()) {
+        resolvedDxfId = model.GetDifferentialStyleId();
+    }
+    if (!HasValidDifferentialStyleId(resolvedDxfId, differentialFormatCount)) {
         return XmlElement();
     }
 
     auto element = XmlElement::MakeElement(MainNs + "colorFilter");
-    element.SetAttribute("dxfId", IntToString(model.GetDifferentialStyleId().value()));
+    element.SetAttribute("dxfId", IntToString(resolvedDxfId.value()));
 
     if (model.GetCellColor()) {
         element.SetAttribute("cellColor", "1");
@@ -358,7 +402,8 @@ XmlElement XlsxWorkbookAutoFilter::BuildTop10Element(const AutoFilterTop10Model&
 
 XmlElement XlsxWorkbookAutoFilter::BuildSortStateElement(
     const AutoFilterSortStateModel& model,
-    int differentialFormatCount)
+    int differentialFormatCount,
+    const StylesheetSaveContext* stylesheet)
 {
     if (!model.HasStoredState() || model.GetRef().empty()) {
         return XmlElement();
@@ -405,9 +450,17 @@ XmlElement XlsxWorkbookAutoFilter::BuildSortStateElement(
             conditionElement.SetAttribute("customList", condition.GetCustomList());
         }
 
-        if (AllowsDifferentialStyle(sortBy) &&
-            HasValidDifferentialStyleId(condition.GetDifferentialStyleId(), differentialFormatCount)) {
-            conditionElement.SetAttribute("dxfId", IntToString(condition.GetDifferentialStyleId().value()));
+        if (AllowsDifferentialStyle(sortBy)) {
+            std::optional<int> resolvedDxfId;
+            if (stylesheet != nullptr && condition.GetDifferentialStyle().has_value()) {
+                resolvedDxfId = stylesheet->GetDifferentialStyleIndex(*condition.GetDifferentialStyle());
+            }
+            if (!resolvedDxfId.has_value()) {
+                resolvedDxfId = condition.GetDifferentialStyleId();
+            }
+            if (HasValidDifferentialStyleId(resolvedDxfId, differentialFormatCount)) {
+                conditionElement.SetAttribute("dxfId", IntToString(resolvedDxfId.value()));
+            }
         }
 
         if (AllowsIconSort(condition, sortBy)) {
@@ -696,6 +749,8 @@ void XlsxWorkbookAutoFilter::LoadColorFilter(
     if (!dxfIdAttr.IsNull()) {
         if (HasValidDifferentialStyleId(dxfId, static_cast<int>(stylesheet.GetDifferentialFormats().size()))) {
             model.SetDifferentialStyleId(dxfId.value());
+            model.SetDifferentialStyle(
+                stylesheet.GetDifferentialFormats()[static_cast<std::size_t>(dxfId.value())].Clone());
         } else {
             if (options.GetStrictMode()) {
                 throw InvalidFileFormatException(
@@ -933,6 +988,8 @@ void XlsxWorkbookAutoFilter::LoadSortState(
             if (AllowsDifferentialStyle(sortBy) &&
                 HasValidDifferentialStyleId(dxfId, static_cast<int>(stylesheet.GetDifferentialFormats().size()))) {
                 condition.SetDifferentialStyleId(dxfId.value());
+                condition.SetDifferentialStyle(
+                    stylesheet.GetDifferentialFormats()[static_cast<std::size_t>(dxfId.value())].Clone());
             } else {
                 if (options.GetStrictMode()) {
                     throw InvalidFileFormatException(

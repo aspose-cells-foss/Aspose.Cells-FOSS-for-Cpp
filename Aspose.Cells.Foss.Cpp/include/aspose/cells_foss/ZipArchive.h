@@ -43,18 +43,31 @@ public:
     /// Serializes this archive to ZIP bytes using STORED (no compression).
     std::vector<uint8_t> ToZipBytes() const;
 
-    /// Gets an entry by URI. The URI is normalized (leading '/' stripped, backslashes replaced).
+    /// Gets an entry by URI (case-insensitive OPC lookup).
     /// Returns a null ZipArchiveEntry if not found.
     ZipArchiveEntry GetEntry(std::string_view uri) const;
 
-    /// Adds or replaces an entry.
+    /// Returns true if an entry matching the normalized URI exists (case-insensitive).
+    bool HasEntry(std::string_view uri) const;
+
+    /// Returns all stored entry names sorted lexicographically.
+    std::vector<std::string> GetEntryNames() const;
+
+    /// Adds or replaces an entry (case-insensitive match replaces existing entry
+    /// and updates the stored entry name).
     void AddEntry(std::string_view uri, std::vector<uint8_t> data);
 
     /// Gets the number of entries.
     size_t GetEntryCount() const noexcept;
 
 private:
-    std::unordered_map<std::string, std::vector<uint8_t>> _entries;
+    struct EntryRecord {
+        std::string storedName;
+        std::vector<uint8_t> data;
+    };
+
+    // Keyed by ASCII-lowercased normalized URI for case-insensitive OPC lookup.
+    std::unordered_map<std::string, EntryRecord> _entries;
 };
 
 }}  // namespace Aspose::Cells_FOSS

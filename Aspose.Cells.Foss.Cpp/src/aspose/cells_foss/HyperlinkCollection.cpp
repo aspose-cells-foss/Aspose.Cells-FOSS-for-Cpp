@@ -38,7 +38,7 @@ bool StartsWith(std::string_view s, std::string_view prefix)
 }  // anonymous namespace
 
 HyperlinkCollection::HyperlinkCollection(
-    std::vector<Core::HyperlinkModel>& hyperlinks)
+    std::vector<std::shared_ptr<Core::HyperlinkModel>>& hyperlinks)
     : _hyperlinks(hyperlinks)
 {
 }
@@ -48,6 +48,20 @@ int HyperlinkCollection::GetCount() const noexcept
     return static_cast<int>(_hyperlinks.size());
 }
 
+int HyperlinkCollection::GetCapacity() const noexcept
+{
+    return static_cast<int>(_hyperlinks.capacity());
+}
+
+void HyperlinkCollection::SetCapacity(int value)
+{
+    if (value < static_cast<int>(_hyperlinks.size()))
+    {
+        throw CellsException("Capacity cannot be less than Count.");
+    }
+    _hyperlinks.reserve(static_cast<std::size_t>(value));
+}
+
 Hyperlink HyperlinkCollection::operator[](int index)
 {
     if (index < 0 || index >= static_cast<int>(_hyperlinks.size()))
@@ -55,7 +69,46 @@ Hyperlink HyperlinkCollection::operator[](int index)
         throw CellsException("Hyperlink index was out of range.");
     }
 
-    return Hyperlink(_hyperlinks, index);
+    return Hyperlink(_hyperlinks, _hyperlinks[static_cast<std::size_t>(index)]);
+}
+
+void HyperlinkCollection::Set(int index, const Hyperlink& value)
+{
+    if (index < 0 || index >= static_cast<int>(_hyperlinks.size()))
+    {
+        throw CellsException("Hyperlink index was out of range.");
+    }
+
+    if (!value.BelongsTo(_hyperlinks))
+    {
+        throw CellsException(
+            "Assigned hyperlink must belong to the same worksheet hyperlink collection.");
+    }
+
+    const auto& src = value.Model();
+    auto replacement = std::make_shared<Core::HyperlinkModel>();
+    replacement->SetFirstRow(src.GetFirstRow());
+    replacement->SetFirstColumn(src.GetFirstColumn());
+    replacement->SetTotalRows(src.GetTotalRows());
+    replacement->SetTotalColumns(src.GetTotalColumns());
+    replacement->SetAddress(src.GetAddress());
+    replacement->SetSubAddress(src.GetSubAddress());
+    replacement->SetTextToDisplay(src.GetTextToDisplay());
+    replacement->SetScreenTip(src.GetScreenTip());
+
+    for (std::size_t i = 0; i < _hyperlinks.size(); ++i)
+    {
+        if (static_cast<int>(i) == index)
+        {
+            continue;
+        }
+        if (Overlaps(*_hyperlinks[i], *replacement))
+        {
+            throw CellsException("Hyperlink ranges must not overlap.");
+        }
+    }
+
+    _hyperlinks[static_cast<std::size_t>(index)] = std::move(replacement);
 }
 
 int HyperlinkCollection::Add(int firstRow, int firstColumn,
@@ -133,7 +186,7 @@ int HyperlinkCollection::Add(std::string_view startCellName,
     const int index = AddInternal({}, lastRow - firstRow + 1,
                                   lastColumn - firstColumn + 1,
                                   address, firstRow, firstColumn);
-    auto& hyperlink = _hyperlinks[index];
+    auto& hyperlink = *_hyperlinks[static_cast<std::size_t>(index)];
     hyperlink.SetTextToDisplay(NormalizeText(textToDisplay));
     hyperlink.SetScreenTip(NormalizeText(screenTip));
     return index;
@@ -147,6 +200,11 @@ void HyperlinkCollection::RemoveAt(int index)
     }
 
     _hyperlinks.erase(_hyperlinks.begin() + index);
+}
+
+void HyperlinkCollection::Clear() noexcept
+{
+    _hyperlinks.clear();
 }
 
 int HyperlinkCollection::AddInternal(std::string_view cellName,
@@ -183,16 +241,16 @@ int HyperlinkCollection::AddInternal(std::string_view cellName,
         }
     }
 
-    Core::HyperlinkModel candidate;
-    candidate.SetFirstRow(anchor.GetRowIndex());
-    candidate.SetFirstColumn(anchor.GetColumnIndex());
-    candidate.SetTotalRows(totalRows);
-    candidate.SetTotalColumns(totalColumns);
-    AssignAddress(candidate, address);
+    auto candidate = std::make_shared<Core::HyperlinkModel>();
+    candidate->SetFirstRow(anchor.GetRowIndex());
+    candidate->SetFirstColumn(anchor.GetColumnIndex());
+    candidate->SetTotalRows(totalRows);
+    candidate->SetTotalColumns(totalColumns);
+    AssignAddress(*candidate, address);
 
     for (std::size_t index = 0; index < _hyperlinks.size(); ++index)
     {
-        if (Overlaps(_hyperlinks[index], candidate))
+        if (Overlaps(*_hyperlinks[index], *candidate))
         {
             throw CellsException("Hyperlink ranges must not overlap.");
         }

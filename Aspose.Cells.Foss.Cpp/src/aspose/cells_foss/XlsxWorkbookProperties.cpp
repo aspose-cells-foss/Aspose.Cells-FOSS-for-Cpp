@@ -6,6 +6,7 @@
 #include "aspose/cells_foss/XlsxWorkbookSerializerCommon.h"
 #include "aspose/cells_foss/core/CalculationPropertiesModel.h"
 #include "aspose/cells_foss/core/DateSystem.h"
+#include "aspose/cells_foss/core/InvariantNumber.h"
 #include "aspose/cells_foss/core/WorkbookModel.h"
 #include "aspose/cells_foss/core/WorkbookPropertiesModel.h"
 #include "aspose/cells_foss/core/WorkbookProtectionModel.h"
@@ -74,23 +75,7 @@ static std::string TrimEdge(std::string_view value)
 
 std::string XlsxWorkbookProperties::FormatDecimalFraction(double value)
 {
-    char buf[128];
-    const int len = std::snprintf(buf, sizeof(buf), "%.16f", value);
-    if (len < 0 || static_cast<std::size_t>(len) >= sizeof(buf)) {
-        return std::to_string(value);
-    }
-
-    std::string result(buf, static_cast<std::size_t>(len));
-    const auto dotPos = result.find('.');
-    if (dotPos != std::string::npos) {
-        const auto lastNonZero = result.find_last_not_of('0');
-        if (lastNonZero == dotPos) {
-            result.erase(dotPos);
-        } else {
-            result.erase(lastNonZero + 1);
-        }
-    }
-    return result;
+    return Core::InvariantNumber::FormatDoubleFixedTrimmed(value, 15);
 }
 
 // ---------------------------------------------------------------------------

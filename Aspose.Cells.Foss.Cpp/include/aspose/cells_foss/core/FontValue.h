@@ -1,8 +1,11 @@
 #pragma once
 
+#include <optional>
 #include <string>
 
+#include "aspose/cells_foss/FontUnderlineType.h"
 #include "aspose/cells_foss/core/ColorValue.h"
+#include "aspose/cells_foss/core/FontSchemeType.h"
 
 namespace Aspose {
 namespace Cells_FOSS {
@@ -43,10 +46,10 @@ public:
     void SetItalic(bool value) noexcept { _italic = value; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether underline.
+    /// Gets or sets the underline type.
     /// </summary>
-    bool GetUnderline() const noexcept { return _underline; }
-    void SetUnderline(bool value) noexcept { _underline = value; }
+    FontUnderlineType GetUnderline() const noexcept { return _underline; }
+    void SetUnderline(FontUnderlineType value) noexcept { _underline = value; }
 
     /// <summary>
     /// Gets or sets a value indicating whether strike through.
@@ -61,6 +64,18 @@ public:
     void SetColor(const ColorValue& value) noexcept { _color = value; }
 
     /// <summary>
+    /// Gets or sets the OOXML font family value (&lt;family val="..."/&gt;).
+    /// </summary>
+    std::optional<int> GetFamily() const noexcept { return _family; }
+    void SetFamily(std::optional<int> value) noexcept { _family = value; }
+
+    /// <summary>
+    /// Gets or sets the OOXML font scheme binding (&lt;scheme val="..."/&gt;).
+    /// </summary>
+    FontSchemeType GetScheme() const noexcept { return _scheme; }
+    void SetScheme(FontSchemeType value) noexcept { _scheme = value; }
+
+    /// <summary>
     /// Creates a copy of the current instance.
     /// </summary>
     /// <returns>The font value.</returns>
@@ -71,9 +86,11 @@ private:
     double _size = 11.0;
     bool _bold = false;
     bool _italic = false;
-    bool _underline = false;
+    FontUnderlineType _underline = FontUnderlineType::None;
     bool _strikeThrough = false;
     ColorValue _color;
+    std::optional<int> _family;
+    FontSchemeType _scheme = FontSchemeType::None;
 };
 
 }}}  // namespace Aspose::Cells_FOSS::Core

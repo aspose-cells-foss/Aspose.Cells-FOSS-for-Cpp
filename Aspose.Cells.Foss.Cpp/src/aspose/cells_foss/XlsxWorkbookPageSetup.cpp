@@ -5,6 +5,7 @@
 #include "aspose/cells_foss/XlsxWorkbookArchiveHelpers.h"
 #include "aspose/cells_foss/XlsxWorkbookSerializerCommon.h"
 #include "aspose/cells_foss/core/CellAddress.h"
+#include "aspose/cells_foss/core/InvariantNumber.h"
 
 #include <algorithm>
 #include <cctype>
@@ -48,21 +49,7 @@ static XmlElement MakeTextNode(std::string text)
 
 std::string XlsxWorkbookPageSetup::DoubleToRoundTripString(double value)
 {
-    char buf[64];
-    const auto result = std::to_chars(buf, buf + sizeof(buf) - 1, value);
-    std::string s;
-    if (result.ec == std::errc()) {
-        s.assign(buf, result.ptr);
-    } else {
-        std::snprintf(buf, sizeof(buf), "%.17g", value);
-        s.assign(buf);
-    }
-    for (char& c : s) {
-        if (c == 'e') {
-            c = 'E';
-        }
-    }
-    return s;
+    return Core::InvariantNumber::FormatDoubleRoundTrip(value);
 }
 
 std::string XlsxWorkbookPageSetup::ReplaceAll(
@@ -107,7 +94,7 @@ XmlElement XlsxWorkbookPageSetup::BuildPageSetupDefinedNames(const WorkbookModel
     std::vector<XmlElement> definedNames;
     const auto& worksheets = model.GetWorksheets();
     for (std::size_t sheetIndex = 0; sheetIndex < worksheets.size(); ++sheetIndex) {
-        const auto& worksheet = worksheets[sheetIndex];
+        const auto& worksheet = *worksheets[sheetIndex];
         const auto& pageSetup = worksheet.GetPageSetup();
 
         auto printArea = NormalizePrintAreaList(

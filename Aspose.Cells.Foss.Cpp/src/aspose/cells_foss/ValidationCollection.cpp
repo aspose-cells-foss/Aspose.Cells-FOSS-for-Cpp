@@ -10,7 +10,7 @@ namespace Aspose {
 namespace Cells_FOSS {
 
 ValidationCollection::ValidationCollection(
-    std::vector<Core::ValidationModel>& validations)
+    std::vector<std::shared_ptr<Core::ValidationModel>>& validations)
     : _validations(validations)
 {
 }
@@ -27,7 +27,7 @@ Validation ValidationCollection::operator[](int index)
         throw CellsException("Validation index was out of range.");
     }
 
-    return Validation(_validations, _validations[index]);
+    return Validation(_validations, _validations[static_cast<std::size_t>(index)]);
 }
 
 int ValidationCollection::Add(const CellArea& area)
@@ -35,8 +35,8 @@ int ValidationCollection::Add(const CellArea& area)
     ValidateArea(area);
     EnsureNoOverlap(_validations, std::nullopt, area);
 
-    Core::ValidationModel validation;
-    validation.GetAreas().push_back(area);
+    auto validation = std::make_shared<Core::ValidationModel>();
+    validation->GetAreas().push_back(area);
     _validations.push_back(std::move(validation));
     return static_cast<int>(_validations.size()) - 1;
 }
@@ -51,7 +51,7 @@ std::optional<Validation> ValidationCollection::GetValidationInCell(int row, int
     for (std::size_t index = 0; index < _validations.size(); ++index)
     {
         auto& validation = _validations[index];
-        const auto& areas = validation.GetAreas();
+        const auto& areas = validation->GetAreas();
         for (std::size_t areaIndex = 0; areaIndex < areas.size(); ++areaIndex)
         {
             if (Contains(areas[areaIndex], row, column))
@@ -80,7 +80,7 @@ void ValidationCollection::RemoveArea(const CellArea& cellArea)
 
     for (int index = static_cast<int>(_validations.size()) - 1; index >= 0; --index)
     {
-        auto& validation = _validations[index];
+        auto& validation = *_validations[static_cast<std::size_t>(index)];
         ReplaceAreas(validation, SubtractAreas(validation.GetAreas(), cellArea));
         if (validation.GetAreas().empty())
         {
@@ -90,7 +90,7 @@ void ValidationCollection::RemoveArea(const CellArea& cellArea)
 }
 
 void ValidationCollection::AddAreaToValidation(
-    std::vector<Core::ValidationModel>& owner,
+    std::vector<std::shared_ptr<Core::ValidationModel>>& owner,
     Core::ValidationModel& validation,
     const CellArea& area)
 {
@@ -111,7 +111,7 @@ void ValidationCollection::AddAreaToValidation(
 }
 
 void ValidationCollection::RemoveAreaFromValidation(
-    std::vector<Core::ValidationModel>& owner,
+    std::vector<std::shared_ptr<Core::ValidationModel>>& owner,
     Core::ValidationModel& validation,
     const CellArea& area)
 {
@@ -120,8 +120,8 @@ void ValidationCollection::RemoveAreaFromValidation(
     if (validation.GetAreas().empty())
     {
         auto it = std::find_if(owner.begin(), owner.end(),
-            [&validation](const Core::ValidationModel& m) {
-                return std::addressof(m) == std::addressof(validation);
+            [&validation](const std::shared_ptr<Core::ValidationModel>& m) {
+                return m.get() == std::addressof(validation);
             });
         if (it != owner.end())
         {
@@ -184,13 +184,13 @@ void ValidationCollection::ValidateArea(const CellArea& area)
 }
 
 void ValidationCollection::EnsureNoOverlap(
-    std::vector<Core::ValidationModel>& validations,
+    std::vector<std::shared_ptr<Core::ValidationModel>>& validations,
     std::optional<std::reference_wrapper<const Core::ValidationModel>> currentValidation,
     const CellArea& candidate)
 {
     for (std::size_t validationIndex = 0; validationIndex < validations.size(); ++validationIndex)
     {
-        const auto& validation = validations[validationIndex];
+        const auto& validation = *validations[validationIndex];
         if (currentValidation.has_value() &&
             std::addressof(validation) == std::addressof(currentValidation->get()))
         {

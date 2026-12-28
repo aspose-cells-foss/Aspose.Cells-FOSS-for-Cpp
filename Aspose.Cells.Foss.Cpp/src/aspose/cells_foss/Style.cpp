@@ -16,6 +16,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 
@@ -97,26 +99,83 @@ void Style::SetReadingOrder(int value)
     _readingOrder = value;
 }
 
+void Style::Copy(const Style& source)
+{
+    if (this == &source)
+    {
+        return;
+    }
+
+    _font = source._font.Clone();
+    _borders = source._borders.Clone();
+    _pattern = source._pattern;
+    _foregroundColor = source._foregroundColor;
+    _backgroundColor = source._backgroundColor;
+    _number = source._number;
+    _custom = source._custom;
+    _horizontalAlignment = source._horizontalAlignment;
+    _verticalAlignment = source._verticalAlignment;
+    _wrapText = source._wrapText;
+    _indentLevel = source._indentLevel;
+    _textRotation = source._textRotation;
+    _shrinkToFit = source._shrinkToFit;
+    _readingOrder = source._readingOrder;
+    _relativeIndent = source._relativeIndent;
+    _isLocked = source._isLocked;
+    _isHidden = source._isHidden;
+    _quotePrefix = source._quotePrefix;
+}
+
+bool Style::Equals(const Style& other) const noexcept
+{
+    return _font.Equals(other._font)
+        && _borders.Equals(other._borders)
+        && _pattern == other._pattern
+        && _foregroundColor.Equals(other._foregroundColor)
+        && _backgroundColor.Equals(other._backgroundColor)
+        && _number == other._number
+        && _custom == other._custom
+        && _horizontalAlignment == other._horizontalAlignment
+        && _verticalAlignment == other._verticalAlignment
+        && _wrapText == other._wrapText
+        && _indentLevel == other._indentLevel
+        && _textRotation == other._textRotation
+        && _shrinkToFit == other._shrinkToFit
+        && _readingOrder == other._readingOrder
+        && _relativeIndent == other._relativeIndent
+        && _isLocked == other._isLocked
+        && _isHidden == other._isHidden
+        && _quotePrefix == other._quotePrefix;
+}
+
+int Style::GetHashCode() const noexcept
+{
+    std::uint32_t hash = 17u;
+    hash = hash * 31u + static_cast<std::uint32_t>(_font.GetHashCode());
+    hash = hash * 31u + static_cast<std::uint32_t>(_borders.GetHashCode());
+    hash = hash * 31u + static_cast<std::uint32_t>(_pattern);
+    hash = hash * 31u + static_cast<std::uint32_t>(_foregroundColor.GetHashCode());
+    hash = hash * 31u + static_cast<std::uint32_t>(_backgroundColor.GetHashCode());
+    hash = hash * 31u + static_cast<std::uint32_t>(_number);
+    hash = hash * 31u + static_cast<std::uint32_t>(std::hash<std::string>{}(_custom));
+    hash = hash * 31u + static_cast<std::uint32_t>(_horizontalAlignment);
+    hash = hash * 31u + static_cast<std::uint32_t>(_verticalAlignment);
+    hash = hash * 31u + (_wrapText ? 1u : 0u);
+    hash = hash * 31u + static_cast<std::uint32_t>(_indentLevel);
+    hash = hash * 31u + static_cast<std::uint32_t>(_textRotation);
+    hash = hash * 31u + (_shrinkToFit ? 1u : 0u);
+    hash = hash * 31u + static_cast<std::uint32_t>(_readingOrder);
+    hash = hash * 31u + static_cast<std::uint32_t>(_relativeIndent);
+    hash = hash * 31u + (_isLocked ? 1u : 0u);
+    hash = hash * 31u + (_isHidden ? 1u : 0u);
+    hash = hash * 31u + (_quotePrefix ? 1u : 0u);
+    return static_cast<int>(hash);
+}
+
 Style Style::Clone() const
 {
     Style copy;
-    copy._font = _font.Clone();
-    copy._borders = _borders.Clone();
-    copy._pattern = _pattern;
-    copy._foregroundColor = _foregroundColor;
-    copy._backgroundColor = _backgroundColor;
-    copy._number = _number;
-    copy._custom = _custom;
-    copy._horizontalAlignment = _horizontalAlignment;
-    copy._verticalAlignment = _verticalAlignment;
-    copy._wrapText = _wrapText;
-    copy._indentLevel = _indentLevel;
-    copy._textRotation = _textRotation;
-    copy._shrinkToFit = _shrinkToFit;
-    copy._readingOrder = _readingOrder;
-    copy._relativeIndent = _relativeIndent;
-    copy._isLocked = _isLocked;
-    copy._isHidden = _isHidden;
+    copy.Copy(*this);
     return copy;
 }
 
@@ -129,7 +188,7 @@ Core::StyleValue Style::ToCore() const
     fv.SetSize(_font.GetSize());
     fv.SetBold(_font.GetBold());
     fv.SetItalic(_font.GetItalic());
-    fv.SetUnderline(_font.GetUnderline());
+    fv.SetUnderline(_font.GetUnderlineType());
     fv.SetStrikeThrough(_font.GetStrikeThrough());
     fv.SetColor(_font.GetColor().ToCore());
     sv.SetFont(fv);
@@ -169,6 +228,8 @@ Core::StyleValue Style::ToCore() const
     nfv.SetCustom(_custom);
     sv.SetNumberFormat(nfv);
 
+    sv.SetQuotePrefix(_quotePrefix);
+
     return sv;
 }
 
@@ -181,7 +242,7 @@ Style Style::FromCore(const Core::StyleValue& value)
     f.SetSize(value.GetFont().GetSize());
     f.SetBold(value.GetFont().GetBold());
     f.SetItalic(value.GetFont().GetItalic());
-    f.SetUnderline(value.GetFont().GetUnderline());
+    f.SetUnderlineType(value.GetFont().GetUnderline());
     f.SetStrikeThrough(value.GetFont().GetStrikeThrough());
     f.SetColor(Color::FromCore(value.GetFont().GetColor()));
     s._font = f;
@@ -214,6 +275,7 @@ Style Style::FromCore(const Core::StyleValue& value)
 
     s._number = value.GetNumberFormat().GetNumber();
     s._custom = value.GetNumberFormat().GetCustom();
+    s._quotePrefix = value.GetQuotePrefix();
 
     return s;
 }

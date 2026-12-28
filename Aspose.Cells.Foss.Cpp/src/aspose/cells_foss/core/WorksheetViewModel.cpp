@@ -10,6 +10,7 @@ WorksheetViewModel::WorksheetViewModel()
     , m_showZeros(true)
     , m_rightToLeft(false)
     , m_zoomScale(100)
+    , m_tabSelected(false)
 {
 }
 

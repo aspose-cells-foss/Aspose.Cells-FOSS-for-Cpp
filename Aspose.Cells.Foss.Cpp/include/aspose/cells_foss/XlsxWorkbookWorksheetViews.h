@@ -53,6 +53,13 @@ private:
     static bool WorksheetViewIsDefault(
         const Core::WorksheetViewModel& view);
 
+    static XmlElement BuildSelectionElement(
+        const Core::WorksheetViewModel& view);
+
+    static void LoadPrimarySelection(
+        Core::WorksheetViewModel& view,
+        const XmlElement& sheetViewElement);
+
     static void LoadTabColor(
         Core::WorksheetModel& worksheetModel,
         const XmlElement& sheetPropertiesElement,

@@ -37,7 +37,7 @@ public:
 
 private:
     static bool TryLoadAreas(
-        const std::vector<Core::ValidationModel>& existingValidations,
+        const std::vector<std::shared_ptr<Core::ValidationModel>>& existingValidations,
         Core::ValidationModel& candidate,
         std::string_view sqref,
         LoadDiagnostics& diagnostics,
@@ -45,12 +45,12 @@ private:
         std::string_view sheetName);
 
     static bool ConflictsWithExisting(
-        const std::vector<Core::ValidationModel>& existingValidations,
+        const std::vector<std::shared_ptr<Core::ValidationModel>>& existingValidations,
         const Core::ValidationModel& candidate,
         const CellArea& area);
 
     static std::vector<Core::ValidationModel> GetOrderedValidations(
-        const std::vector<Core::ValidationModel>& validations);
+        const std::vector<std::shared_ptr<Core::ValidationModel>>& validations);
 
     static int CompareValidations(const Core::ValidationModel& left,
                                   const Core::ValidationModel& right);

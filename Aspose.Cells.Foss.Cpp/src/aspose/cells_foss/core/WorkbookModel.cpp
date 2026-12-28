@@ -5,7 +5,7 @@ namespace Cells_FOSS {
 namespace Core {
 
 WorkbookModel::WorkbookModel()
-    : _worksheets{ WorksheetModel(std::string_view("Sheet1")) },
+    : _worksheets{ std::make_shared<WorksheetModel>(std::string_view("Sheet1")) },
       _defaultStyle(StyleValue::Default()),
       _activeSheetIndex(0)
 {

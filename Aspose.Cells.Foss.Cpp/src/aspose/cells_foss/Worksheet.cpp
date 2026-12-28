@@ -41,6 +41,11 @@ Worksheet::Worksheet(Workbook& workbook, Core::WorksheetModel& model)
     , _pageSetup(model.GetPageSetup())
     , _protection(model.GetProtection())
     , _autoFilter(model.GetAutoFilter())
+    , _listObjects(model, workbook.GetModel())
+    , _comments(model.GetComments())
+    , _pictures(model.GetPictures())
+    , _shapes(model.GetShapes())
+    , _charts(model.GetCharts())
 {
 }
 
@@ -313,6 +318,76 @@ AutoFilter& Worksheet::GetAutoFilter()
 const AutoFilter& Worksheet::GetAutoFilter() const
 {
     return _autoFilter;
+}
+
+// -----------------------------------------------------------------------
+// ListObjects
+// -----------------------------------------------------------------------
+
+ListObjectCollection& Worksheet::GetListObjects()
+{
+    return _listObjects;
+}
+
+const ListObjectCollection& Worksheet::GetListObjects() const
+{
+    return _listObjects;
+}
+
+// -----------------------------------------------------------------------
+// Comments
+// -----------------------------------------------------------------------
+
+CommentCollection& Worksheet::GetComments()
+{
+    return _comments;
+}
+
+const CommentCollection& Worksheet::GetComments() const
+{
+    return _comments;
+}
+
+// -----------------------------------------------------------------------
+// Pictures
+// -----------------------------------------------------------------------
+
+PictureCollection& Worksheet::GetPictures()
+{
+    return _pictures;
+}
+
+const PictureCollection& Worksheet::GetPictures() const
+{
+    return _pictures;
+}
+
+// -----------------------------------------------------------------------
+// Shapes
+// -----------------------------------------------------------------------
+
+ShapeCollection& Worksheet::GetShapes()
+{
+    return _shapes;
+}
+
+const ShapeCollection& Worksheet::GetShapes() const
+{
+    return _shapes;
+}
+
+// -----------------------------------------------------------------------
+// Charts
+// -----------------------------------------------------------------------
+
+ChartCollection& Worksheet::GetCharts()
+{
+    return _charts;
+}
+
+const ChartCollection& Worksheet::GetCharts() const
+{
+    return _charts;
 }
 
 // -----------------------------------------------------------------------

@@ -1,5 +1,6 @@
 #include "aspose/cells_foss/DisplayTextFormatterSupport.h"
 #include "aspose/cells_foss/DisplayTextDateFormatSupport.h"
+#include "aspose/cells_foss/core/InvariantNumber.h"
 
 #include <cctype>
 #include <cerrno>
@@ -43,29 +44,7 @@ std::string_view TrimView(std::string_view s) noexcept
 
 bool TryParseDoubleInvariant(std::string_view str, double& result)
 {
-    std::string_view trimmed = TrimView(str);
-    if (trimmed.empty()) {
-        return false;
-    }
-
-    std::string buf(trimmed);
-    char* end = nullptr;
-    errno = 0;
-    double val = std::strtod(buf.c_str(), &end);
-    if (end == buf.c_str() || errno == ERANGE) {
-        return false;
-    }
-
-    // Allow trailing whitespace only.
-    while (end != buf.c_str() + buf.size()) {
-        if (!std::isspace(static_cast<unsigned char>(*end))) {
-            return false;
-        }
-        ++end;
-    }
-
-    result = val;
-    return true;
+    return Core::InvariantNumber::TryParseDouble(str, result);
 }
 
 }  // anonymous namespace

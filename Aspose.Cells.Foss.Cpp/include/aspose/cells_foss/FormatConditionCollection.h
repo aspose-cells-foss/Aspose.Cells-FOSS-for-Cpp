@@ -1,4 +1,5 @@
 #pragma once
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -24,8 +25,9 @@ public:
     /// </summary>
     /// <param name="owner">The owner collection of conditional formatting models.</param>
     /// <param name="model">The conditional formatting model.</param>
-    FormatConditionCollection(std::vector<Core::ConditionalFormattingModel>& owner,
-                              Core::ConditionalFormattingModel& model);
+    FormatConditionCollection(
+        std::vector<std::shared_ptr<Core::ConditionalFormattingModel>>& owner,
+        std::shared_ptr<Core::ConditionalFormattingModel> model);
 
     /// <summary>
     /// Gets the number of items.
@@ -120,9 +122,10 @@ public:
     /// <param name="owner">The owner collection.</param>
     /// <param name="collection">The collection.</param>
     /// <param name="model">The model to remove.</param>
-    static void RemoveCondition(std::vector<Core::ConditionalFormattingModel>& owner,
-                                Core::ConditionalFormattingModel& collection,
-                                Core::FormatConditionModel& model);
+    static void RemoveCondition(
+        std::vector<std::shared_ptr<Core::ConditionalFormattingModel>>& owner,
+        Core::ConditionalFormattingModel& collection,
+        Core::FormatConditionModel& model);
 
     /// <summary>
     /// Determines whether the specified areas overlap.
@@ -148,8 +151,9 @@ public:
 
 private:
     static void InitializeDefaults(Core::FormatConditionModel& condition);
-    static void RemoveCollectionIfEmpty(std::vector<Core::ConditionalFormattingModel>& owner,
-                                        Core::ConditionalFormattingModel& collection);
+    static void RemoveCollectionIfEmpty(
+        std::vector<std::shared_ptr<Core::ConditionalFormattingModel>>& owner,
+        Core::ConditionalFormattingModel& collection);
     static void ReplaceAreas(Core::ConditionalFormattingModel& model,
                              const std::vector<CellArea>& areas);
     static std::string NormalizeFormula(std::string_view value);
@@ -162,8 +166,8 @@ private:
     static void AddIfNonEmpty(std::vector<CellArea>& areas,
                               int firstRow, int firstColumn, int lastRow, int lastColumn);
 
-    std::vector<Core::ConditionalFormattingModel>& _owner;
-    Core::ConditionalFormattingModel& _model;
+    std::vector<std::shared_ptr<Core::ConditionalFormattingModel>>* _owner;
+    std::shared_ptr<Core::ConditionalFormattingModel> _model;
 };
 
 }}  // namespace Aspose::Cells_FOSS

@@ -17,6 +17,15 @@
 namespace Aspose {
 namespace Cells_FOSS {
 
+/// Represents a parsed OPC package relationship entry.
+struct PackageRelationship {
+    std::string id;
+    std::string type;
+    std::string target;
+    std::string targetMode;
+    std::string resolvedPartUri;
+};
+
 /// Internal helper methods for reading XLSX workbook parts from a ZIP archive.
 class XlsxWorkbookArchiveHelpers {
 public:
@@ -30,6 +39,22 @@ public:
 
     /// Loads an XML document from a ZIP entry.
     static XmlDocument LoadDocument(const ZipArchiveEntry& entry);
+
+    /// Reads raw UTF-8 text from a ZIP entry, stripping an optional UTF-8 BOM.
+    static std::string ReadEntryTextUtf8(const ZipArchiveEntry& entry);
+
+    /// Loads rich relationship metadata (id, type, target, targetMode, resolvedPartUri)
+    /// from a .rels file in the archive.
+    static std::vector<PackageRelationship> LoadPackageRelationships(
+        const ZipArchive& archive,
+        std::string_view relationshipsUri,
+        std::string_view sourceUri);
+
+    /// Finds the first internal relationship whose Type matches relationshipType
+    /// (case-insensitive) and returns its resolved part URI, or empty if not found.
+    static std::string FindPackageRelationshipTargetByType(
+        const std::vector<PackageRelationship>& relationships,
+        std::string_view relationshipType);
 
     /// Loads relationships from a .rels file in the archive.
     static std::unordered_map<std::string, std::string> LoadRelationships(
@@ -51,6 +76,13 @@ public:
     static std::vector<std::string> LoadSharedStrings(
         const ZipArchive& archive,
         const std::unordered_map<std::string, std::string>& workbookRelationships,
+        const LoadOptions& options,
+        LoadDiagnostics& diagnostics);
+
+    /// Loads the shared strings table using rich package relationships (inspecting @Type).
+    static std::vector<std::string> LoadSharedStrings(
+        const ZipArchive& archive,
+        const std::vector<PackageRelationship>& workbookPackageRels,
         const LoadOptions& options,
         LoadDiagnostics& diagnostics);
 

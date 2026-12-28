@@ -47,6 +47,18 @@ public:
     static inline const std::string StylesRelationshipType =
         "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles";
 
+    static inline const std::string ThemeRelationshipType =
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme";
+
+    static inline const std::string ThemeContentType =
+        "application/vnd.openxmlformats-officedocument.theme+xml";
+
+    static inline const std::string ExternalLinkRelationshipType =
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLink";
+
+    static inline const std::string ExternalLinkContentType =
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml";
+
     static inline const std::string CorePropertiesRelationshipType =
         "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties";
 
@@ -96,6 +108,11 @@ public:
                               std::string_view path,
                               const XmlDocument& document);
 
+    /// Writes raw UTF-8 text verbatim as a ZIP entry (no BOM).
+    static void WriteUtf8Entry(ZipArchive& archive,
+                               std::string_view path,
+                               std::string_view utf8Content);
+
     // -----------------------------------------------------------------------
     // Document builders
     // -----------------------------------------------------------------------
@@ -114,6 +131,10 @@ public:
 
     /// Builds the xl/workbook.xml document.
     static XmlDocument BuildWorkbook(const Core::WorkbookModel& model);
+
+    /// Builds the xl/workbook.xml document with explicit starting rId for externalReferences.
+    static XmlDocument BuildWorkbook(const Core::WorkbookModel& model,
+                                     int externalLinkBaseRId);
 
     /// Builds the xl/_rels/workbook.xml.rels document.
     static XmlDocument BuildWorkbookRelationships(

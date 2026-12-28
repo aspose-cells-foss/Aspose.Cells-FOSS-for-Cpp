@@ -285,7 +285,7 @@ XmlElement XlsxWorkbookDefinedNames::BuildAutoFilterDefinedNames(
     std::vector<XmlElement> definedNames;
     const auto& worksheets = model.GetWorksheets();
     for (std::size_t sheetIndex = 0; sheetIndex < worksheets.size(); ++sheetIndex) {
-        const auto& worksheet = worksheets[sheetIndex];
+        const auto& worksheet = *worksheets[sheetIndex];
         if (worksheet.GetAutoFilter().GetRange().empty()) {
             continue;
         }

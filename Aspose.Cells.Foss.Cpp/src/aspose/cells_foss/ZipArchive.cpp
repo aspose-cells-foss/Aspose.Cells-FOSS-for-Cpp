@@ -1,118 +1,74 @@
 #include "aspose/cells_foss/ZipArchive.h"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <stdexcept>
+#include <utility>
 
 namespace Aspose {
 namespace Cells_FOSS {
 
-// ---------------------------------------------------------------------------
-// ZipArchiveEntry
-// ---------------------------------------------------------------------------
+namespace {
 
-ZipArchiveEntry::ZipArchiveEntry()
-    : _isNull(true)
-{
-}
+constexpr size_t kMaxEntryUncompressedSize = 256ULL * 1024 * 1024;    // 256 MB
+constexpr uint64_t kMaxTotalUncompressedSize = 1024ULL * 1024 * 1024; // 1 GB
+constexpr uint16_t kUtf8FilenameFlag = 0x0800u;
 
-ZipArchiveEntry::ZipArchiveEntry(std::string fullName, std::vector<uint8_t> data)
-    : _fullName(std::move(fullName))
-    , _data(std::move(data))
-    , _isNull(false)
-{
-}
-
-bool ZipArchiveEntry::IsNull() const noexcept
-{
-    return _isNull;
-}
-
-const std::vector<uint8_t>& ZipArchiveEntry::Open() const
-{
-    return _data;
-}
-
-const std::string& ZipArchiveEntry::GetFullName() const noexcept
-{
-    return _fullName;
-}
-
-// ---------------------------------------------------------------------------
-// ZipArchive
-// ---------------------------------------------------------------------------
-
-ZipArchive::ZipArchive() = default;
-
-static std::string NormalizeUri(std::string_view uri)
+std::string NormalizeUri(std::string_view uri)
 {
     std::string result;
     result.reserve(uri.size());
     bool skippedLeadingSlash = false;
     for (size_t i = 0; i < uri.size(); ++i) {
         char c = uri[i];
+        if (c == '\\') {
+            c = '/';
+        }
         if (!skippedLeadingSlash && c == '/') {
             continue;
         }
         skippedLeadingSlash = true;
-        if (c == '\\') {
-            c = '/';
-        }
         result.push_back(c);
     }
     return result;
 }
 
-ZipArchiveEntry ZipArchive::GetEntry(std::string_view uri) const
+std::string ToLowerAscii(std::string_view value)
 {
-    const std::string normalized = NormalizeUri(uri);
-    const auto it = _entries.find(normalized);
-    if (it == _entries.end()) {
-        return ZipArchiveEntry();
-    }
-    return ZipArchiveEntry(normalized, it->second);
-}
-
-void ZipArchive::AddEntry(std::string_view uri, std::vector<uint8_t> data)
-{
-    const std::string normalized = NormalizeUri(uri);
-    _entries[normalized] = std::move(data);
-}
-
-size_t ZipArchive::GetEntryCount() const noexcept
-{
-    return _entries.size();
-}
-
-// ---------------------------------------------------------------------------
-// CRC-32 (IEEE polynomial)
-// ---------------------------------------------------------------------------
-
-namespace {
-
-uint32_t* Crc32Table()
-{
-    static uint32_t table[256];
-    static bool initialized = false;
-    if (!initialized) {
-        for (uint32_t i = 0; i < 256; ++i) {
-            uint32_t crc = i;
-            for (int j = 0; j < 8; ++j) {
-                crc = (crc >> 1) ^ ((crc & 1u) ? 0xEDB88320u : 0u);
-            }
-            table[i] = crc;
+    std::string result(value);
+    for (char& c : result) {
+        if (c >= 'A' && c <= 'Z') {
+            c = static_cast<char>(c + ('a' - 'A'));
         }
-        initialized = true;
+    }
+    return result;
+}
+
+// ---------------------------------------------------------------------------
+// CRC-32 (IEEE polynomial, compile-time table for thread safety)
+// ---------------------------------------------------------------------------
+
+constexpr std::array<uint32_t, 256> MakeCrc32Table() noexcept
+{
+    std::array<uint32_t, 256> table{};
+    for (uint32_t i = 0; i < 256; ++i) {
+        uint32_t crc = i;
+        for (int j = 0; j < 8; ++j) {
+            crc = (crc >> 1) ^ ((crc & 1u) ? 0xEDB88320u : 0u);
+        }
+        table[i] = crc;
     }
     return table;
 }
 
-uint32_t ComputeCrc32(const uint8_t* data, size_t length)
+constexpr std::array<uint32_t, 256> kCrc32Table = MakeCrc32Table();
+
+uint32_t ComputeCrc32(const uint8_t* data, size_t length) noexcept
 {
-    const uint32_t* table = Crc32Table();
     uint32_t crc = 0xFFFFFFFFu;
     for (size_t i = 0; i < length; ++i) {
-        crc = table[(crc ^ data[i]) & 0xFFu] ^ (crc >> 8);
+        crc = kCrc32Table[(crc ^ data[i]) & 0xFFu] ^ (crc >> 8);
     }
     return crc ^ 0xFFFFFFFFu;
 }
@@ -177,8 +133,6 @@ struct HuffmanTable {
     uint32_t table[TableSize];
     bool valid;
 
-    // For codes longer than MaxTableBits, store the code lengths and symbol
-    // count so the slow decoder can reconstruct canonical codes.
     const uint8_t* lengthsPtr;
     int numSymbols;
 
@@ -189,6 +143,10 @@ struct HuffmanTable {
 
     static HuffmanTable Build(const uint8_t* lengths, int count)
     {
+        if (lengths == nullptr || count < 0) {
+            throw std::runtime_error("DEFLATE: invalid Huffman symbol count");
+        }
+
         HuffmanTable ht;
         ht.lengthsPtr = lengths;
         ht.numSymbols = count;
@@ -196,7 +154,10 @@ struct HuffmanTable {
         int blCount[16];
         std::memset(blCount, 0, sizeof(blCount));
         for (int i = 0; i < count; ++i) {
-            if (lengths[i] > 0 && lengths[i] <= 15) {
+            if (lengths[i] > 15) {
+                throw std::runtime_error("DEFLATE: invalid Huffman code length");
+            }
+            if (lengths[i] > 0) {
                 ++blCount[lengths[i]];
             }
         }
@@ -213,11 +174,22 @@ struct HuffmanTable {
             return ht;
         }
 
+        // Validate Kraft sum (reject over-subscribed Huffman trees) and compute
+        // canonical starting codes for each bit length.
         uint32_t nextCode[16];
         std::memset(nextCode, 0, sizeof(nextCode));
         uint32_t code = 0;
-        for (int bits = 1; bits <= maxLen; ++bits) {
-            code = (code + blCount[bits - 1]) << 1;
+        int left = 1;
+        for (int bits = 1; bits <= 15; ++bits) {
+            code = (code + static_cast<uint32_t>(blCount[bits - 1])) << 1;
+            if (code > (1u << bits)) {
+                throw std::runtime_error("DEFLATE: over-subscribed Huffman tree");
+            }
+            left <<= 1;
+            left -= blCount[bits];
+            if (left < 0) {
+                throw std::runtime_error("DEFLATE: over-subscribed Huffman tree");
+            }
             nextCode[bits] = code;
         }
 
@@ -227,6 +199,9 @@ struct HuffmanTable {
                 continue;
             }
             uint32_t symCode = nextCode[len]++;
+            if (symCode >= (1u << len)) {
+                throw std::runtime_error("DEFLATE: Huffman code overflow");
+            }
 
             if (len <= MaxTableBits) {
                 uint32_t entry = (static_cast<uint32_t>(sym) << 16)
@@ -234,6 +209,10 @@ struct HuffmanTable {
                 int shift = MaxTableBits - len;
                 uint32_t base = symCode << shift;
                 uint32_t fillCount = 1u << shift;
+                if (base > static_cast<uint32_t>(TableSize) ||
+                    fillCount > static_cast<uint32_t>(TableSize) - base) {
+                    throw std::runtime_error("DEFLATE: Huffman lookup table out of bounds");
+                }
                 for (uint32_t j = 0; j < fillCount; ++j) {
                     ht.table[base + j] = entry;
                 }
@@ -247,26 +226,21 @@ struct HuffmanTable {
 
 int DecodeSymbol(BitReader& br, const HuffmanTable& ht)
 {
-    // Accumulate bits MSB-first (first bit read = MSB of the canonical code)
-    // and align to MaxTableBits so the lookup table index matches the
-    // MSB-aligned canonical codes stored during Build().
+    if (!ht.valid || ht.lengthsPtr == nullptr || ht.numSymbols <= 0) {
+        throw std::runtime_error("DEFLATE: invalid or empty Huffman table");
+    }
+
     uint32_t bits = 0;
     for (int i = 0; i < HuffmanTable::MaxTableBits; ++i) {
         bits = (bits << 1) | br.ReadBits(1);
-        // After (i+1) bits, 'bits' holds the partial code with the first
-        // read bit at position i (MSB-first).  Left-pad to MaxTableBits so
-        // the value aligns with the table entries that were stored at
-        // symCode << (MaxTableBits - codeLen).
         uint32_t lookupIndex = bits << (HuffmanTable::MaxTableBits - 1 - i);
         uint32_t entry = ht.table[lookupIndex];
-        int len = entry & 0xFFFF;
+        int len = static_cast<int>(entry & 0xFFFFu);
         if (len == i + 1) {
             return static_cast<int>(entry >> 16);
         }
     }
 
-    // Slow path for codes longer than MaxTableBits: reconstruct canonical
-    // codes and compare against accumulated bits.
     int blCount[16];
     std::memset(blCount, 0, sizeof(blCount));
     for (int i = 0; i < ht.numSymbols; ++i) {
@@ -279,23 +253,17 @@ int DecodeSymbol(BitReader& br, const HuffmanTable& ht)
     std::memset(nextCode, 0, sizeof(nextCode));
     uint32_t c = 0;
     for (int b = 1; b <= 15; ++b) {
-        c = (c + blCount[b - 1]) << 1;
+        c = (c + static_cast<uint32_t>(blCount[b - 1])) << 1;
         nextCode[b] = c;
     }
 
-    // 'bits' already holds the first MaxTableBits bits, MSB-first.
     uint32_t code = bits;
     int codeLen = HuffmanTable::MaxTableBits;
 
-    while (codeLen <= 15) {
+    while (codeLen < 15) {
         code = (code << 1) | br.ReadBits(1);
         ++codeLen;
 
-        if (codeLen > 15) {
-            break;
-        }
-
-        // Check all symbols with this code length
         for (int sym = 0; sym < ht.numSymbols; ++sym) {
             if (ht.lengthsPtr[sym] == codeLen) {
                 uint32_t symCode = nextCode[codeLen]++;
@@ -309,7 +277,7 @@ int DecodeSymbol(BitReader& br, const HuffmanTable& ht)
     throw std::runtime_error("DEFLATE: invalid Huffman code");
 }
 
-std::vector<uint8_t> Inflate(const uint8_t* data, size_t length)
+std::vector<uint8_t> Inflate(const uint8_t* data, size_t length, size_t maxOutputSize)
 {
     BitReader br(data, length);
     std::vector<uint8_t> output;
@@ -345,7 +313,12 @@ std::vector<uint8_t> Inflate(const uint8_t* data, size_t length)
             br.AlignToByte();
             uint16_t len = static_cast<uint16_t>(br.ReadBits(8) | (br.ReadBits(8) << 8));
             uint16_t nlen = static_cast<uint16_t>(br.ReadBits(8) | (br.ReadBits(8) << 8));
-            (void)nlen;
+            if (static_cast<uint16_t>(len ^ nlen) != 0xFFFFu) {
+                throw std::runtime_error("DEFLATE: invalid stored block length checksum");
+            }
+            if (static_cast<size_t>(len) > maxOutputSize - output.size()) {
+                throw std::runtime_error("ZIP: decompressed entry exceeds maximum allowed size");
+            }
             for (uint16_t i = 0; i < len; ++i) {
                 output.push_back(br.ReadByte());
             }
@@ -362,6 +335,10 @@ std::vector<uint8_t> Inflate(const uint8_t* data, size_t length)
                 int hlit = static_cast<int>(br.ReadBits(5)) + 257;
                 int hdist = static_cast<int>(br.ReadBits(5)) + 1;
                 int hclen = static_cast<int>(br.ReadBits(4)) + 4;
+
+                if (hlit > 288 || hdist > 32) {
+                    throw std::runtime_error("DEFLATE: dynamic Huffman header counts out of range");
+                }
 
                 static const int codeLenOrder[] = {
                     16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15
@@ -389,18 +366,27 @@ std::vector<uint8_t> Inflate(const uint8_t* data, size_t length)
                             throw std::runtime_error("DEFLATE: invalid repeat code");
                         }
                         int repeat = static_cast<int>(br.ReadBits(2)) + 3;
+                        if (pos + repeat > totalCodes) {
+                            throw std::runtime_error("DEFLATE: repeat code overflows code-length table");
+                        }
                         uint8_t prev = allLengths[pos - 1];
-                        for (int j = 0; j < repeat && pos < totalCodes; ++j) {
+                        for (int j = 0; j < repeat; ++j) {
                             allLengths[pos++] = prev;
                         }
                     } else if (sym == 17) {
                         int repeat = static_cast<int>(br.ReadBits(3)) + 3;
-                        for (int j = 0; j < repeat && pos < totalCodes; ++j) {
+                        if (pos + repeat > totalCodes) {
+                            throw std::runtime_error("DEFLATE: zero-repeat code overflows code-length table");
+                        }
+                        for (int j = 0; j < repeat; ++j) {
                             allLengths[pos++] = 0;
                         }
                     } else if (sym == 18) {
                         int repeat = static_cast<int>(br.ReadBits(7)) + 11;
-                        for (int j = 0; j < repeat && pos < totalCodes; ++j) {
+                        if (pos + repeat > totalCodes) {
+                            throw std::runtime_error("DEFLATE: zero-repeat code overflows code-length table");
+                        }
+                        for (int j = 0; j < repeat; ++j) {
                             allLengths[pos++] = 0;
                         }
                     } else {
@@ -418,6 +404,9 @@ std::vector<uint8_t> Inflate(const uint8_t* data, size_t length)
                 int sym = DecodeSymbol(br, litLenTable);
 
                 if (sym < 256) {
+                    if (output.size() >= maxOutputSize) {
+                        throw std::runtime_error("ZIP: decompressed entry exceeds maximum allowed size");
+                    }
                     output.push_back(static_cast<uint8_t>(sym));
                 } else if (sym == 256) {
                     break;
@@ -440,6 +429,13 @@ std::vector<uint8_t> Inflate(const uint8_t* data, size_t length)
                         distance += static_cast<int>(br.ReadBits(distExtraBits[distSym]));
                     }
 
+                    if (distance <= 0 || static_cast<size_t>(distance) > output.size()) {
+                        throw std::runtime_error("DEFLATE: back-reference distance exceeds output history");
+                    }
+                    if (static_cast<size_t>(lenVal) > maxOutputSize - output.size()) {
+                        throw std::runtime_error("ZIP: decompressed entry exceeds maximum allowed size");
+                    }
+
                     size_t start = output.size() - static_cast<size_t>(distance);
                     for (int j = 0; j < lenVal; ++j) {
                         output.push_back(output[start + static_cast<size_t>(j)]);
@@ -458,12 +454,12 @@ std::vector<uint8_t> Inflate(const uint8_t* data, size_t length)
 // ZIP format byte-level helpers
 // ---------------------------------------------------------------------------
 
-uint16_t ReadU16(const uint8_t* p)
+uint16_t ReadU16(const uint8_t* p) noexcept
 {
     return static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8);
 }
 
-uint32_t ReadU32(const uint8_t* p)
+uint32_t ReadU32(const uint8_t* p) noexcept
 {
     return static_cast<uint32_t>(p[0])
          | (static_cast<uint32_t>(p[1]) << 8)
@@ -498,6 +494,82 @@ void WriteBytes(std::vector<uint8_t>& out, const std::vector<uint8_t>& data)
 }  // anonymous namespace
 
 // ---------------------------------------------------------------------------
+// ZipArchiveEntry
+// ---------------------------------------------------------------------------
+
+ZipArchiveEntry::ZipArchiveEntry()
+    : _isNull(true)
+{
+}
+
+ZipArchiveEntry::ZipArchiveEntry(std::string fullName, std::vector<uint8_t> data)
+    : _fullName(std::move(fullName))
+    , _data(std::move(data))
+    , _isNull(false)
+{
+}
+
+bool ZipArchiveEntry::IsNull() const noexcept
+{
+    return _isNull;
+}
+
+const std::vector<uint8_t>& ZipArchiveEntry::Open() const
+{
+    return _data;
+}
+
+const std::string& ZipArchiveEntry::GetFullName() const noexcept
+{
+    return _fullName;
+}
+
+// ---------------------------------------------------------------------------
+// ZipArchive
+// ---------------------------------------------------------------------------
+
+ZipArchive::ZipArchive() = default;
+
+ZipArchiveEntry ZipArchive::GetEntry(std::string_view uri) const
+{
+    const std::string key = ToLowerAscii(NormalizeUri(uri));
+    const auto it = _entries.find(key);
+    if (it == _entries.end()) {
+        return ZipArchiveEntry();
+    }
+    return ZipArchiveEntry(it->second.storedName, it->second.data);
+}
+
+bool ZipArchive::HasEntry(std::string_view uri) const
+{
+    const std::string key = ToLowerAscii(NormalizeUri(uri));
+    return _entries.find(key) != _entries.end();
+}
+
+std::vector<std::string> ZipArchive::GetEntryNames() const
+{
+    std::vector<std::string> names;
+    names.reserve(_entries.size());
+    for (const auto& pair : _entries) {
+        names.push_back(pair.second.storedName);
+    }
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
+void ZipArchive::AddEntry(std::string_view uri, std::vector<uint8_t> data)
+{
+    std::string normalized = NormalizeUri(uri);
+    const std::string key = ToLowerAscii(normalized);
+    _entries[key] = EntryRecord{std::move(normalized), std::move(data)};
+}
+
+size_t ZipArchive::GetEntryCount() const noexcept
+{
+    return _entries.size();
+}
+
+// ---------------------------------------------------------------------------
 // ZipArchive::FromZipBytes
 // ---------------------------------------------------------------------------
 
@@ -510,7 +582,6 @@ ZipArchive ZipArchive::FromZipBytes(const std::vector<uint8_t>& zipData)
     }
 
     // Locate the end of central directory record (EOCD, signature 0x06054b50).
-    // The EOCD is near the end; the minimum size is 22 bytes.
     size_t eocdOffset = 0;
     bool found = false;
     size_t searchStart = (zipData.size() >= 65536 + 22)
@@ -534,12 +605,21 @@ ZipArchive ZipArchive::FromZipBytes(const std::vector<uint8_t>& zipData)
     uint32_t cdSize = ReadU32(eocd + 12);
     uint32_t cdOffset = ReadU32(eocd + 16);
 
-    if (static_cast<size_t>(cdOffset) + static_cast<size_t>(cdSize) > zipData.size()) {
+    if (cdSize == 0xFFFFFFFFu || cdOffset == 0xFFFFFFFFu) {
+        throw std::runtime_error("ZIP: ZIP64 archives are not supported");
+    }
+    if (totalEntries == 0xFFFFu && eocdOffset >= 20 &&
+        ReadU32(zipData.data() + eocdOffset - 20) == 0x07064b50u) {
+        throw std::runtime_error("ZIP: ZIP64 archives are not supported");
+    }
+
+    if (static_cast<uint64_t>(cdOffset) + static_cast<uint64_t>(cdSize) > zipData.size()) {
         throw std::runtime_error("ZIP: central directory extends beyond file");
     }
 
     const uint8_t* cd = zipData.data() + cdOffset;
     size_t cdPos = 0;
+    uint64_t totalUncompressed = 0;
 
     for (uint16_t entry = 0; entry < totalEntries; ++entry) {
         if (cdPos + 46 > cdSize) {
@@ -551,22 +631,35 @@ ZipArchive ZipArchive::FromZipBytes(const std::vector<uint8_t>& zipData)
             throw std::runtime_error("ZIP: invalid central directory entry signature");
         }
 
+        uint16_t flags = ReadU16(cde + 8);
         uint16_t compressionMethod = ReadU16(cde + 10);
         uint32_t crc32 = ReadU32(cde + 16);
         uint32_t compressedSize = ReadU32(cde + 20);
+        uint32_t uncompressedSize = ReadU32(cde + 24);
         uint16_t filenameLength = ReadU16(cde + 28);
         uint16_t extraFieldLength = ReadU16(cde + 30);
         uint16_t fileCommentLength = ReadU16(cde + 32);
         uint32_t localHeaderOffset = ReadU32(cde + 42);
 
-        if (cdPos + 46 + filenameLength > cdSize) {
-            throw std::runtime_error("ZIP: central directory filename extends beyond bounds");
+        if ((flags & 0x0001u) != 0) {
+            throw std::runtime_error("ZIP: encrypted entries are not supported");
+        }
+        if (compressedSize == 0xFFFFFFFFu || uncompressedSize == 0xFFFFFFFFu ||
+            localHeaderOffset == 0xFFFFFFFFu) {
+            throw std::runtime_error("ZIP: ZIP64 entries are not supported");
+        }
+
+        const size_t entryMetaLen = static_cast<size_t>(filenameLength) +
+                                    static_cast<size_t>(extraFieldLength) +
+                                    static_cast<size_t>(fileCommentLength);
+        if (cdPos + 46 + entryMetaLen > cdSize) {
+            throw std::runtime_error("ZIP: central directory entry extends beyond bounds");
         }
 
         std::string filename(reinterpret_cast<const char*>(cde + 46), filenameLength);
-        cdPos += 46 + filenameLength + extraFieldLength + fileCommentLength;
+        cdPos += 46 + entryMetaLen;
 
-        if (static_cast<size_t>(localHeaderOffset) + 30 > zipData.size()) {
+        if (static_cast<uint64_t>(localHeaderOffset) + 30u > zipData.size()) {
             throw std::runtime_error("ZIP: local file header extends beyond file");
         }
 
@@ -575,21 +668,46 @@ ZipArchive ZipArchive::FromZipBytes(const std::vector<uint8_t>& zipData)
             throw std::runtime_error("ZIP: invalid local file header signature");
         }
 
+        uint16_t lfhFlags = ReadU16(lfh + 6);
+        if ((lfhFlags & 0x0001u) != 0) {
+            throw std::runtime_error("ZIP: encrypted entries are not supported");
+        }
+
         uint16_t lfhFilenameLen = ReadU16(lfh + 26);
         uint16_t lfhExtraLen = ReadU16(lfh + 28);
-        uint32_t dataOffset = localHeaderOffset + 30 + lfhFilenameLen + lfhExtraLen;
+        uint64_t dataOffset = static_cast<uint64_t>(localHeaderOffset) + 30u +
+                              static_cast<uint64_t>(lfhFilenameLen) +
+                              static_cast<uint64_t>(lfhExtraLen);
 
-        if (static_cast<size_t>(dataOffset) + static_cast<size_t>(compressedSize) > zipData.size()) {
+        if (dataOffset + static_cast<uint64_t>(compressedSize) > zipData.size()) {
             throw std::runtime_error("ZIP: file data extends beyond archive");
         }
 
-        const uint8_t* fileData = zipData.data() + dataOffset;
+        if (uncompressedSize > kMaxEntryUncompressedSize) {
+            throw std::runtime_error("ZIP: entry exceeds maximum uncompressed size");
+        }
+        if (totalUncompressed + uncompressedSize > kMaxTotalUncompressedSize) {
+            throw std::runtime_error("ZIP: archive exceeds maximum total uncompressed size");
+        }
+
+        const uint8_t* fileData = zipData.data() + static_cast<size_t>(dataOffset);
         std::vector<uint8_t> entryData;
 
         if (compressionMethod == 0) {
+            if (compressedSize != uncompressedSize) {
+                throw std::runtime_error("ZIP: stored entry compressed and uncompressed sizes differ");
+            }
             entryData.assign(fileData, fileData + compressedSize);
         } else if (compressionMethod == 8) {
-            entryData = Inflate(fileData, compressedSize);
+            const uint64_t budgetLimit = (std::min)(
+                static_cast<uint64_t>(kMaxEntryUncompressedSize),
+                kMaxTotalUncompressedSize - totalUncompressed);
+            const size_t entryLimit = static_cast<size_t>(
+                (std::min)(static_cast<uint64_t>(uncompressedSize), budgetLimit));
+            entryData = Inflate(fileData, compressedSize, entryLimit);
+            if (entryData.size() != static_cast<size_t>(uncompressedSize)) {
+                throw std::runtime_error("ZIP: decompressed entry size does not match header");
+            }
         } else {
             throw std::runtime_error("ZIP: unsupported compression method");
         }
@@ -599,8 +717,12 @@ ZipArchive ZipArchive::FromZipBytes(const std::vector<uint8_t>& zipData)
             throw std::runtime_error("ZIP: CRC-32 mismatch");
         }
 
-        std::string normalized = NormalizeUri(filename);
-        archive._entries[normalized] = std::move(entryData);
+        totalUncompressed += entryData.size();
+        if (totalUncompressed > kMaxTotalUncompressedSize) {
+            throw std::runtime_error("ZIP: archive exceeds maximum total uncompressed size");
+        }
+
+        archive.AddEntry(filename, std::move(entryData));
     }
 
     return archive;
@@ -619,27 +741,29 @@ std::vector<uint8_t> ZipArchive::ToZipBytes() const
     };
     std::vector<CdEntry> centralDir;
 
-    // Sort entries by name for deterministic output.
-    std::vector<std::pair<std::string, const std::vector<uint8_t>*>> sorted;
+    // Sort entries by stored name for deterministic output.
+    std::vector<const EntryRecord*> sorted;
     sorted.reserve(_entries.size());
     for (const auto& pair : _entries) {
-        sorted.emplace_back(pair.first, &pair.second);
+        sorted.push_back(&pair.second);
     }
     std::sort(sorted.begin(), sorted.end(),
-        [](const auto& a, const auto& b) { return a.first < b.first; });
+        [](const EntryRecord* a, const EntryRecord* b) {
+            return a->storedName < b->storedName;
+        });
 
-    for (const auto& pair : sorted) {
-        const std::string& name = pair.first;
-        const std::vector<uint8_t>& data = *pair.second;
+    for (const EntryRecord* record : sorted) {
+        const std::string& name = record->storedName;
+        const std::vector<uint8_t>& data = record->data;
 
         uint32_t crc = ComputeCrc32(data.data(), data.size());
         uint32_t size = static_cast<uint32_t>(data.size());
         uint32_t offset = static_cast<uint32_t>(out.size());
 
-        // Local file header (STORED compression, method 0)
+        // Local file header (STORED compression, method 0, UTF-8 filename flag 0x0800)
         WriteU32(out, 0x04034b50u);
         WriteU16(out, 20);
-        WriteU16(out, 0);
+        WriteU16(out, kUtf8FilenameFlag);
         WriteU16(out, 0);
         WriteU16(out, 0);
         WriteU16(out, 0);
@@ -651,12 +775,12 @@ std::vector<uint8_t> ZipArchive::ToZipBytes() const
         WriteBytes(out, reinterpret_cast<const uint8_t*>(name.data()), name.size());
         WriteBytes(out, data);
 
-        // Central directory entry
+        // Central directory entry (UTF-8 filename flag 0x0800)
         CdEntry cde;
         WriteU32(cde.header, 0x02014b50u);
         WriteU16(cde.header, 20);
         WriteU16(cde.header, 20);
-        WriteU16(cde.header, 0);
+        WriteU16(cde.header, kUtf8FilenameFlag);
         WriteU16(cde.header, 0);
         WriteU16(cde.header, 0);
         WriteU16(cde.header, 0);

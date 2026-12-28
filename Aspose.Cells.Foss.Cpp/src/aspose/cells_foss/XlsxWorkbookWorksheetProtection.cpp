@@ -140,6 +140,35 @@ void SetStringAttributeWhenPresent(
     }
 }
 
+bool HasEffectiveProtectionState(const Core::WorksheetProtectionModel& protection)
+{
+    if (protection.GetObjects()
+        || protection.GetScenarios()
+        || protection.GetFormatCells()
+        || protection.GetFormatColumns()
+        || protection.GetFormatRows()
+        || protection.GetInsertColumns()
+        || protection.GetInsertRows()
+        || protection.GetInsertHyperlinks()
+        || protection.GetDeleteColumns()
+        || protection.GetDeleteRows()
+        || protection.GetSort()
+        || protection.GetAutoFilter()
+        || protection.GetPivotTables()) {
+        return true;
+    }
+
+    if (!IsBlankAfterTrim(protection.GetPasswordHash())
+        || !IsBlankAfterTrim(protection.GetAlgorithmName())
+        || !IsBlankAfterTrim(protection.GetHashValue())
+        || !IsBlankAfterTrim(protection.GetSaltValue())
+        || !IsBlankAfterTrim(protection.GetSpinCount())) {
+        return true;
+    }
+
+    return false;
+}
+
 }  // anonymous namespace
 
 // ---------------------------------------------------------------------------
@@ -155,7 +184,9 @@ XmlElement XlsxWorkbookWorksheetProtection::BuildSheetProtectionElement(
     }
 
     auto element = XmlElement::MakeElement(MainNs + "sheetProtection");
-    element.SetAttribute("sheet", "1");
+    if (protection.GetIsProtected()) {
+        element.SetAttribute("sheet", "1");
+    }
     SetBoolAttributeWhenTrue(element, "objects", protection.GetObjects());
     SetBoolAttributeWhenTrue(element, "scenarios", protection.GetScenarios());
     SetBoolAttributeWhenTrue(element, "formatCells", protection.GetFormatCells());
@@ -200,7 +231,7 @@ void XlsxWorkbookWorksheetProtection::LoadWorksheetProtection(
     auto& protection = worksheetModel.GetProtection();
 
     protection.SetIsProtected(ParseProtectionBooleanAttribute(
-        protectionElement.GetAttribute("sheet"), true,
+        protectionElement.GetAttribute("sheet"), false,
         diagnostics, options, sheetName, "sheet"));
     protection.SetObjects(ParseProtectionBooleanAttribute(
         protectionElement.GetAttribute("objects"), false,
@@ -267,6 +298,10 @@ void XlsxWorkbookWorksheetProtection::LoadWorksheetProtection(
     auto spinCount = ReadOptionalAttribute(protectionElement, "spinCount");
     if (spinCount.has_value()) {
         protection.SetSpinCount(std::move(spinCount.value()));
+    }
+
+    if (!protection.GetIsProtected() && HasEffectiveProtectionState(protection)) {
+        protection.SetIsProtected(true);
     }
 }
 

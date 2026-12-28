@@ -28,6 +28,7 @@ public:
     /// Gets the font settings.
     /// </summary>
     const Font& GetFont() const noexcept { return _font; }
+    Font& GetFont() noexcept { return _font; }
 
     /// <summary>
     /// Sets the font settings.
@@ -38,6 +39,7 @@ public:
     /// Gets the border settings.
     /// </summary>
     const Borders& GetBorders() const noexcept { return _borders; }
+    Borders& GetBorders() noexcept { return _borders; }
 
     /// <summary>
     /// Sets the border settings.
@@ -205,10 +207,41 @@ public:
     void SetIsHidden(bool value) noexcept { _isHidden = value; }
 
     /// <summary>
+    /// Gets or sets whether the cell value starts with a single quote mark.
+    /// </summary>
+    bool GetQuotePrefix() const noexcept { return _quotePrefix; }
+    void SetQuotePrefix(bool value) noexcept { _quotePrefix = value; }
+
+    /// <summary>
+    /// Copies all style properties from another style object.
+    /// </summary>
+    void Copy(const Style& source);
+
+    /// <summary>
+    /// Determines whether two style instances are equal.
+    /// </summary>
+    bool Equals(const Style& other) const noexcept;
+
+    /// <summary>
+    /// Returns a hash code for this style instance.
+    /// </summary>
+    int GetHashCode() const noexcept;
+
+    /// <summary>
     /// Creates a copy of the current style.
     /// </summary>
     /// <returns>The cloned style.</returns>
     Style Clone() const;
+
+    friend bool operator==(const Style& lhs, const Style& rhs) noexcept
+    {
+        return lhs.Equals(rhs);
+    }
+
+    friend bool operator!=(const Style& lhs, const Style& rhs) noexcept
+    {
+        return !lhs.Equals(rhs);
+    }
 
     /// <summary>
     /// Converts this style to a Core StyleValue.
@@ -241,6 +274,7 @@ private:
     int _relativeIndent = 0;
     bool _isLocked = true;
     bool _isHidden = false;
+    bool _quotePrefix = false;
 };
 
 }}  // namespace Aspose::Cells_FOSS

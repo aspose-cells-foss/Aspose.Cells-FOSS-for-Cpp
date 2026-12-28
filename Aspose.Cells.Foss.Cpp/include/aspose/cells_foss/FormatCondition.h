@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -24,9 +25,10 @@ public:
     /// <param name="owner">The owner collection of conditional formatting models.</param>
     /// <param name="collection">The conditional formatting model that owns the condition.</param>
     /// <param name="model">The format condition model.</param>
-    FormatCondition(std::vector<Core::ConditionalFormattingModel>& owner,
-                    Core::ConditionalFormattingModel& collection,
-                    Core::FormatConditionModel& model);
+    FormatCondition(
+        std::vector<std::shared_ptr<Core::ConditionalFormattingModel>>& owner,
+        std::shared_ptr<Core::ConditionalFormattingModel> collection,
+        std::shared_ptr<Core::FormatConditionModel> model);
 
     /// <summary>
     /// Gets or sets the type.
@@ -199,9 +201,9 @@ private:
     static std::string NormalizeFormula(const std::string& value);
     static std::string NormalizeText(const std::string& value);
 
-    std::vector<Core::ConditionalFormattingModel>& _owner;
-    Core::ConditionalFormattingModel& _collection;
-    Core::FormatConditionModel& _model;
+    std::vector<std::shared_ptr<Core::ConditionalFormattingModel>>* _owner;
+    std::shared_ptr<Core::ConditionalFormattingModel> _collection;
+    std::shared_ptr<Core::FormatConditionModel> _model;
 };
 
 }}  // namespace Aspose::Cells_FOSS

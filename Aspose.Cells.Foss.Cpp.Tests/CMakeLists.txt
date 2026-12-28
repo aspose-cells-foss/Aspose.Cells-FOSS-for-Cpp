@@ -44,6 +44,10 @@ add_executable(aspose_cells_foss_cpp_tests
     tests/Support/PackageTestSupport.cpp
     tests/Support/ScenarioFactories.cpp
     tests/Unit/CellDataUnitTests.cpp
+    tests/Unit/InfrastructureHardeningTests.cpp
+    tests/Unit/V267CoreAndStyleTests.cpp
+    tests/Unit/V267TablesAndCommentsTests.cpp
+    tests/Unit/V267DrawingsAndChartsTests.cpp
     tests/Unit/WorksheetFeatureUnitTests.cpp
     tests/Unit/WorkbookMetadataUnitTests.cpp
     tests/Golden/CellDataGoldenTests.cpp

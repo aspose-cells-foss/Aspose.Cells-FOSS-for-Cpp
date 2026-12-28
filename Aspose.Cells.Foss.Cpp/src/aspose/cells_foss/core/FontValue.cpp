@@ -14,6 +14,8 @@ FontValue FontValue::Clone() const
     copy._underline = _underline;
     copy._strikeThrough = _strikeThrough;
     copy._color = _color;
+    copy._family = _family;
+    copy._scheme = _scheme;
     return copy;
 }
 

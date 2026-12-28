@@ -10,7 +10,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iomanip>
 #include <limits>
+#include <locale>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -51,21 +54,23 @@ std::string FormatDoubleInvariant(double value)
     if (std::isinf(value)) {
         return value < 0.0 ? "-Infinity" : "Infinity";
     }
-
-    char buf[64];
-    int len = std::snprintf(buf, sizeof(buf), "%.15g", value);
-    if (len < 0 || static_cast<size_t>(len) >= sizeof(buf)) {
-        return std::to_string(value);
+    if (value == 0.0) {
+        return "0";
     }
 
-    // .NET uses uppercase 'E' for scientific notation; C uses lowercase 'e'.
-    for (int i = 0; i < len; ++i) {
-        if (buf[i] == 'e') {
-            buf[i] = 'E';
+    std::ostringstream oss;
+    oss.imbue(std::locale::classic());
+    oss << std::setprecision(15) << value;
+    std::string out = oss.str();
+
+    // .NET uses uppercase 'E' for scientific notation; C++ uses lowercase 'e'.
+    for (char& ch : out) {
+        if (ch == 'e') {
+            ch = 'E';
         }
     }
 
-    return std::string(buf, static_cast<size_t>(len));
+    return out;
 }
 
 // Computes the time-of-day duration from a DateTime value, returned as

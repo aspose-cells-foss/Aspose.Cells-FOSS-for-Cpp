@@ -48,20 +48,21 @@ std::string NormalizeText(const std::string& value)
 
 }  // anonymous namespace
 
-Hyperlink::Hyperlink(std::vector<Core::HyperlinkModel>& owner, int index)
-    : _owner(owner)
-    , _index(index)
+Hyperlink::Hyperlink(std::vector<std::shared_ptr<Core::HyperlinkModel>>& owner,
+                     std::shared_ptr<Core::HyperlinkModel> model)
+    : _owner(&owner)
+    , _model(std::move(model))
 {
 }
 
 Core::HyperlinkModel& Hyperlink::Model()
 {
-    return _owner[static_cast<std::size_t>(_index)];
+    return *_model;
 }
 
 const Core::HyperlinkModel& Hyperlink::Model() const
 {
-    return _owner[static_cast<std::size_t>(_index)];
+    return *_model;
 }
 
 std::string Hyperlink::GetArea() const
@@ -160,7 +161,12 @@ void Hyperlink::SetScreenTip(const std::string& value)
 
 std::string Hyperlink::GetTextToDisplay() const
 {
-    return Model().GetTextToDisplay();
+    const auto& text = Model().GetTextToDisplay();
+    if (!text.empty())
+    {
+        return text;
+    }
+    return GetAddress();
 }
 
 void Hyperlink::SetTextToDisplay(const std::string& value)
@@ -170,9 +176,18 @@ void Hyperlink::SetTextToDisplay(const std::string& value)
 
 void Hyperlink::Delete()
 {
-    if (_index >= 0 && _index < static_cast<int>(_owner.size()))
+    if (!_owner || !_model)
     {
-        _owner.erase(_owner.begin() + _index);
+        return;
+    }
+
+    auto it = std::find_if(_owner->begin(), _owner->end(),
+        [this](const std::shared_ptr<Core::HyperlinkModel>& entry) {
+            return entry.get() == _model.get();
+        });
+    if (it != _owner->end())
+    {
+        _owner->erase(it);
     }
 }
 
